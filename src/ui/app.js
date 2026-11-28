@@ -102,7 +102,15 @@ function updateDetails() {
   if (house) add('房子', `${BUILDINGS[house.type].name} · 生命 ${Math.round(house.health)} · 住戶 ${world.people.filter(person => person.homeId === house.id).length}/${BUILDINGS[house.type].residents} · 倉庫 ${BUILDINGS[house.type].storage}`);
   if (house) add('預約床位', world.reservedBeds(house.id));
   const pen = world.penAt(cell.x, cell.y);
-  if (pen) add('木柵圈', `#${pen.id} · 耐久 ${Math.round(pen.health)} · ${world.penOccupancy(pen)}/3 隻`);
+  if (pen) {
+    const herd = world.herdSummary(pen);
+    const status = { damaged: '待修理', empty: '空置', 'feed-shortage': '飼料不足', overcrowded: '擁擠', breeding: '繁殖中', understocked: '待配對' }[herd.status];
+    const goal = { 'secure-feed': '補足飼料', restock: '尋找動物', 'find-mate': '尋找配偶', 'reduce-herd': '降低密度', maintain: '維持族群' }[herd.managementGoal];
+    add('木柵圈', `#${pen.id} · 耐久 ${Math.round(pen.health)} · ${world.penOccupancy(pen)}/3 隻 · ${status}`);
+    add('族群', `雌 ${herd.femaleCount} · 雄 ${herd.maleCount} · 幼獸 ${herd.juvenileCount} · 懷孕 ${herd.pregnantCount}`);
+    add('食物與管理', `牧草 ${Math.round(herd.forage)} · 穀物 ${herd.feedReserve.toFixed(1)} · ${goal}`);
+    add('溫馴性與世代', `${Math.round(herd.averageDocility * 100)}% · 第 ${herd.highestGeneration} 代`);
+  }
   const penSite = world.village.penConstruction.find(site => site.x === cell.x && site.y === cell.y);
   if (penSite) add('木柵圈施工', `${penSite.progress}/20 工日`);
   const construction = world.village.construction.find(site => site.x === cell.x && site.y === cell.y);

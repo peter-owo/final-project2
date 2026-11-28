@@ -1,4 +1,4 @@
-import { COGNITION, KNOWLEDGE, CROPS, LIFE, WEATHER } from '../../../rules/index.js';
+import { COGNITION, KNOWLEDGE, CROPS, LIFE, WEATHER, HUSBANDRY } from '../../../rules/index.js';
 import { clamp, distance } from '../math.js';
 
 const owns = (person, kind) => person.knowledge?.[kind]?.status === 'learned';
@@ -19,7 +19,8 @@ export const knowledgeSystem = {
     const seen = {
       wildfire,
       stone: cells.some(cell => cell.stoneDeposit > 0),
-      regrowth: cells.some(cell => cell.lastBerryGrowthMonth === this.month)
+      regrowth: cells.some(cell => cell.lastBerryGrowthMonth === this.month),
+      'animal-care': this.animals.some(animal => animal.enclosureId != null && animal.health > 0 && distance(animal, person) <= COGNITION.observationRadius)
     };
     for (const [kind, rule] of Object.entries(KNOWLEDGE)) {
       if (!seen[rule.observation] || owns(person, kind)) continue;
@@ -51,9 +52,11 @@ export const knowledgeSystem = {
     if (!rule || !record || record.evidence < rule.evidence || owns(person, kind) || person.plan || person.health < COGNITION.minimumHealth || person.hunger >= COGNITION.safeHunger) return false;
     if (this.storedNutrition() < this.people.length * COGNITION.foodReservePerPerson) return false;
     if (Object.entries(rule.materials).some(([resource, amount]) => this.village[resource] < amount)) return false;
-    if (distance(person, this.village) > COGNITION.experimentSiteRadius) return false;
+    if (distance(person, this.village) > (kind === 'husbandry' ? HUSBANDRY.siteRadius : COGNITION.experimentSiteRadius)) return false;
+    const trialAnimal = kind === 'husbandry' ? this.animals.find(animal => animal.enclosureId != null && animal.health > 0 && distance(animal, person) <= COGNITION.observationRadius) : null;
+    if (kind === 'husbandry' && (!trialAnimal || this.foodByType().grain < HUSBANDRY.feedGrain)) return false;
     for (const [resource, amount] of Object.entries(rule.materials)) this.village[resource] -= amount;
-    person.plan = { kind, progress: 0, startedMonth: this.month, x: this.village.x, y: this.village.y, status: 'active', crop: kind === 'farming' ? { growth: 0, viability: 1 } : null };
+    person.plan = { kind, progress: 0, startedMonth: this.month, x: trialAnimal?.x ?? this.village.x, y: trialAnimal?.y ?? this.village.y, animalId: trialAnimal?.id ?? null, status: 'active', crop: kind === 'farming' ? { growth: 0, viability: 1 } : null };
     record.status = 'experimenting';
     record.attempts++;
     this.log(`${person.id} 號村民開始實驗${rule.name}。`, 'discovery', { actorId: person.id, knowledgeId: kind, x: person.x, y: person.y });
@@ -64,21 +67,26 @@ export const knowledgeSystem = {
     const plan = person.plan;
     if (!plan) return false;
     const rule = KNOWLEDGE[plan.kind];
+    const trialAnimal = plan.kind === 'husbandry' ? this.animals.find(animal => animal.id === plan.animalId && animal.enclosureId != null && animal.health > 0) : null;
+    if (plan.kind === 'husbandry' && !trialAnimal) { person.knowledge.husbandry.status = 'hypothesized'; person.knowledge.husbandry.evidence++; person.plan = null; this.log(`${person.id} 號村民的動物照護實驗因動物離開而中斷。`, 'discovery', { actorId: person.id, animalId: plan.animalId, knowledgeId: 'husbandry', outcome: 'failure' }); return false; }
+    if (trialAnimal) { plan.x = trialAnimal.x; plan.y = trialAnimal.y; }
     if (person.hunger >= COGNITION.safeHunger || person.health < COGNITION.minimumHealth) {
       plan.status = 'paused';
       person.decision = { chosen: 'survival', reason: '飢餓或健康不允許繼續實驗', candidates: [] };
       return false;
     }
-    if (distance(person, plan) > COGNITION.experimentSiteRadius) {
+    if (distance(person, plan) > (trialAnimal ? COGNITION.observationRadius : COGNITION.experimentSiteRadius)) {
       this.moveToward(person, plan, 1);
       person.task = `返回${rule.name}實驗地`;
       return true;
     }
     if (plan.lastWorkedMonth === this.month) return false;
+    if (trialAnimal && (distance(person, trialAnimal) > COGNITION.observationRadius || this.foodByType().grain < HUSBANDRY.feedGrain)) { plan.status = 'paused'; return false; }
     plan.status = 'active';
     plan.lastWorkedMonth = this.month;
     plan.progress++;
     person.hunger = clamp(person.hunger + rule.hungerCost, 0, LIFE.maximumHunger);
+    if (trialAnimal) { const bait = this.takeFeed(HUSBANDRY.feedGrain); this.feedUsedThisMonth += bait; trialAnimal.hunger = Math.max(0, trialAnimal.hunger - HUSBANDRY.feedHungerRelief); trialAnimal.familiarity[person.id] = Math.min(100, (trialAnimal.familiarity[person.id] || 0) + HUSBANDRY.familiarityGainOnFeed); trialAnimal.stress = Math.max(0, trialAnimal.stress - HUSBANDRY.stressRecovery - Math.max(0, trialAnimal.familiarity[person.id]) / 25); }
     person.task = `實驗：${rule.name}`;
     person.decision = { chosen: `experiment:${plan.kind}`, reason: `已投入材料；進度 ${plan.progress}/${rule.duration}`, candidates: [] };
     if (plan.crop) {

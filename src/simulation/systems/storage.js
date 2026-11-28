@@ -14,14 +14,14 @@ export const storageSystem = {
 
   nearestHouse(agent) { return this.village.houses.reduce((best, house) => !best || distance(agent, house) < distance(agent, best) ? house : best, null); },
 
-  storeFood(type, amount) {
+  storeFood(type, amount, source = null) {
     if (!FOOD[type] || amount <= 0) return 0;
     const stored = Math.min(amount, Math.max(0, this.storageCapacity() - this.totalFood()));
     this.foodWasteThisMonth += amount - stored;
     if (stored <= 0) return 0;
-    const current = this.village.storage.find(batch => batch.type === type && batch.month === this.month && batch.quality === 100);
+    const current = this.village.storage.find(batch => batch.type === type && batch.month === this.month && batch.quality === 100 && (batch.source?.animalId ?? null) === (source?.animalId ?? null));
     if (current) current.amount += stored;
-    else this.village.storage.push({ type, amount: stored, quality: 100, month: this.month });
+    else this.village.storage.push({ type, amount: stored, quality: 100, month: this.month, ...(source ? { source } : {}) });
     return stored;
   },
 

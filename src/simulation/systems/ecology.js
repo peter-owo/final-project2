@@ -3,34 +3,44 @@ import { clamp, distance } from '../math.js';
 
 export const ecologySystem = {
   makeAnimal(species, x, y, age = 0, sex = this.rand() < 0.5 ? 'f' : 'm') {
-    return { id: ++this.id, species, x, y, age, sex, hunger: ANIMAL.initialHungerMin + this.rand() * ANIMAL.initialHungerRandom, health: LIFE.maximumHealth, injury: 0, pregnant: 0, cooldown: 0, enclosureId: null, ledById: null, ledToPenId: null, stress: 0, lastFedMonth: -1, motherId: null, fatherId: null, pregnancyFatherId: null };
+    const id = ++this.id;
+    return { id, species, x, y, age, sex, hunger: ANIMAL.initialHungerMin + this.rand() * ANIMAL.initialHungerRandom, health: LIFE.maximumHealth, injury: 0, pregnant: 0, cooldown: 0, enclosureId: null, ledById: null, ledToPenId: null, stress: 0, lastFedMonth: -1, motherId: null, fatherId: null, pregnancyFatherId: null, familiarity: {}, docility: 0.35 + ((id * 73 + this.seed * 19) % 31) / 100, generation: 0 };
   },
 
   updateAnimals() {
     const newborn = [];
     const animals = this.animals;
     const beforeCounts = Object.fromEntries(Object.keys(SPECIES).map(species => [species, this.population(species)]));
+    const recordDeath = (animal, cause) => {
+      if (animal.enclosureId == null) return;
+      this.log(`${SPECIES[animal.species].name} #${animal.id} 死於圍欄 #${animal.enclosureId}（${cause}）。`, 'husbandry', { action: 'captive-death', animalId: animal.id, penId: animal.enclosureId, cause });
+    };
     for (const animal of animals) {
-      if (animal.health <= 0) continue;
+      if (animal.health <= 0) { recordDeath(animal, animal.lastDamageCause || 'injury'); continue; }
       const species = SPECIES[animal.species];
       animal.age++;
       animal.cooldown = Math.max(0, animal.cooldown - 1);
       animal.hunger = clamp(animal.hunger + species.monthlyHunger, 0, LIFE.maximumHunger);
       if (animal.injury > 0) { animal.health -= animal.injury * LIFE.woundDamagePerPoint; animal.injury = Math.max(0, animal.injury - LIFE.woundHealingPerMonth); }
+      if (animal.health <= 0) { recordDeath(animal, animal.lastDamageCause || 'injury'); continue; }
       const temperature = WEATHER[this.weather].temperature + CLIMATE.seasonTemperatureOffset[this.season];
       if (temperature < species.temperatureMin || temperature > species.temperatureMax) animal.health -= ANIMAL.temperatureDamage;
+      if (animal.health <= 0) { recordDeath(animal, 'temperature'); continue; }
       let cell = this.getCell(animal.x, animal.y);
       const pen = this.enclosureOf(animal);
       if (animal.enclosureId != null && !pen) animal.enclosureId = null;
-      if (pen && (pen.health < HUSBANDRY.escapeHealthBelow || animal.stress > HUSBANDRY.stressedAbove) && this.rand() < 0.05 + (1 - pen.health / HUSBANDRY.pen.health) * 0.3) {
+      if (pen && (pen.health < HUSBANDRY.escapeHealthBelow || animal.stress > HUSBANDRY.stressedAbove) && this.rand() < (0.05 + (1 - pen.health / HUSBANDRY.pen.health) * 0.3) * (1 - animal.docility * 0.25)) {
         animal.enclosureId = null;
         this.wander(animal);
         cell = this.getCell(animal.x, animal.y);
-        this.log(`${animal.id} 號${species.name}從受損或擁擠的木柵圈逃脫。`, 'husbandry', { animalId: animal.id, penId: pen.id, action: 'escape' });
+        this.log(`${animal.id} 號${species.name}從受損或擁擠的木柵圈逃脫。`, 'husbandry', { animalId: animal.id, penId: pen.id, action: 'escape', cause: pen.health < HUSBANDRY.escapeHealthBelow ? 'pen-damaged' : 'stress' });
       }
       if (cell.hazard === 'fire') { animal.health -= EVENTS.fire.animalDamagePerMonth; animal.injury += 8; this.wander(animal); }
       else if (cell.hazard === 'flood') animal.health -= EVENTS.flood.animalDamagePerMonth;
+      if (animal.health <= 0) { recordDeath(animal, cell.hazard || 'hazard'); continue; }
       if (pen && animal.enclosureId === pen.id) {
+        const crowding = Math.max(0, this.penLoad(pen) - HUSBANDRY.pen.capacity);
+        if (crowding) animal.stress = clamp(animal.stress + crowding * HUSBANDRY.overcrowdingStress * (1 - animal.docility * 0.25), 0, 100);
         const forageCell = this.penCells(pen).sort((a, b) => b.plants - a.plants)[0];
         if (forageCell && distance(animal, forageCell) > 0) this.moveToward(animal, forageCell, 1);
         cell = this.getCell(animal.x, animal.y);
@@ -73,13 +83,17 @@ export const ecologySystem = {
       animal.hunger = clamp(animal.hunger, 0, LIFE.maximumHunger);
       if (animal.hunger >= LIFE.starvationAt) animal.health -= ANIMAL.starvationDamage;
       else if (animal.hunger < LIFE.healthyHungerBelow) animal.health = clamp(animal.health + ANIMAL.monthlyHealing, 0, LIFE.maximumHealth);
+      if (animal.health <= 0) { recordDeath(animal, 'starvation'); continue; }
       if (animal.age > species.maxAge) animal.health -= ANIMAL.oldAgeDamage;
-      if (animal.health <= 0) continue;
+      if (animal.health <= 0) { recordDeath(animal, 'old-age'); continue; }
       if (animal.pregnant > 0 && --animal.pregnant === 0) {
         const child = this.makeAnimal(animal.species, animal.x, animal.y);
         child.motherId = animal.id;
         child.fatherId = animal.pregnancyFatherId;
-        if (animal.enclosureId != null && this.enclosureOf(animal) && this.penOccupancy(this.enclosureOf(animal)) + newborn.filter(baby => baby.enclosureId === animal.enclosureId).length < HUSBANDRY.pen.capacity) child.enclosureId = animal.enclosureId;
+        const father = animals.find(item => item.id === child.fatherId);
+        child.docility = clamp((animal.docility + (father?.docility ?? animal.docility)) / 2 + ((child.id * 13 + this.seed) % 11 - 5) / 100, 0.05, 0.95);
+        child.generation = Math.max(animal.generation, father?.generation ?? 0) + 1;
+        if (animal.enclosureId != null && this.enclosureOf(animal)) child.enclosureId = animal.enclosureId;
         newborn.push(child);
         if (child.enclosureId != null) this.log(`${child.id} 號${species.name}在木柵圈出生。`, 'husbandry', { animalId: child.id, penId: child.enclosureId, action: 'captive-birth' });
         animal.pregnancyFatherId = null;
@@ -89,7 +103,8 @@ export const ecologySystem = {
       if (animal.sex === 'f' && animal.age >= species.maturity && animal.hunger < ANIMAL.hungerForReproductionBelow && animal.health > ANIMAL.healthForReproductionAbove && !animal.pregnant && !animal.cooldown && count < species.maximumPopulation) {
         const mate = this.nearby(animals, animal, species.mateRadius, a => a.species === animal.species && a.sex === 'm' && a.age >= species.maturity && a.hunger < ANIMAL.mateHungerBelow && a.health > 0 && a.enclosureId === animal.enclosureId);
         const foodAvailable = species.prey ? animals.some(a => (a.species === 'deer' || a.species === 'boar') && a.health > 0 && distance(a, animal) <= ANIMAL.predatorPreyRadius) : cell.plants > ANIMAL.plantFoodForReproduction || animal.lastFedMonth === this.month;
-        const room = animal.enclosureId == null || (this.enclosureOf(animal) && this.penOccupancy(this.enclosureOf(animal)) < HUSBANDRY.pen.capacity);
+        const penForBirth = this.enclosureOf(animal);
+        const room = animal.enclosureId == null || (penForBirth && this.penLoad(penForBirth) + animals.filter(item => item.enclosureId === penForBirth.id && item.pregnant > 0 && item.health > 0).length * HUSBANDRY.birthSpace <= HUSBANDRY.pen.capacity);
         if (mate.length && foodAvailable && room && animal.stress < HUSBANDRY.stressedAbove && this.rand() < species.birthChance) { animal.pregnant = species.gestation; animal.pregnancyFatherId = mate[0].id; }
       }
     }

@@ -20,7 +20,7 @@ function preparedWorld(seed = 700) {
 }
 
 function builtPen(world, site) {
-  const pen = { id: ++world.id, x: site.x, y: site.y, entranceX: site.x, entranceY: site.y, health: HUSBANDRY.pen.health, managerId: world.people[0].id, builtMonth: world.month };
+  const pen = { id: ++world.id, x: site.x, y: site.y, entranceX: site.x, entranceY: site.y, health: HUSBANDRY.pen.health, managerId: world.people[0].id, builtMonth: world.month, emptySinceMonth: world.month };
   world.village.enclosures.push(pen);
   return pen;
 }
@@ -79,15 +79,30 @@ test('failed capture spends bait but never assigns enclosure', () => {
   assert.equal(validateWorld(world), true);
 });
 
+test('an animal remembers a rough captor and becomes harder for that person to catch', () => {
+  const { world, person, site } = preparedWorld(719);
+  const pen = builtPen(world, site);
+  const deer = world.makeAnimal('deer', person.x, person.y, 24, 'f');
+  world.animals = [deer];
+  world.rand = () => 0.315;
+  assert.equal(world.startCapture(person, deer, pen), true);
+  assert.equal(deer.familiarity[person.id], -HUSBANDRY.familiarityLossOnCapture);
+  person.longTask = null; deer.ledById = null; deer.ledToPenId = null;
+  assert.equal(world.startCapture(person, deer, pen), false);
+  assert.equal(deer.enclosureId, null);
+});
+
 test('feeding draws from finite grain once per month and starving captive loses health', () => {
   const { world, person, site } = preparedWorld(703);
   const pen = builtPen(world, site);
   const deer = world.makeAnimal('deer', pen.x, pen.y, 24, 'f');
-  deer.enclosureId = pen.id; deer.hunger = 80;
+  deer.enclosureId = pen.id; deer.hunger = 80; deer.stress = 40;
   world.animals = [deer]; person.x = pen.x; person.y = pen.y;
   const grain = world.foodByType().grain;
   assert.equal(world.feedAnimal(person, deer), true);
   assert.equal(world.feedAnimal(person, deer), false);
+  assert.equal(deer.familiarity[person.id], HUSBANDRY.familiarityGainOnFeed);
+  assert.ok(deer.stress < 40 - HUSBANDRY.stressRecovery);
   assert.equal(world.foodByType().grain, grain - HUSBANDRY.feedGrain);
   world.village.storage = [];
   world.getCell(pen.x, pen.y).plants = 0;
@@ -207,6 +222,9 @@ test('daily capture bait survives the month boundary in the resource chronicle',
 test('repairing a damaged pen consumes wood and worker hunger', () => {
   const { world, person, site } = preparedWorld(710);
   const pen = builtPen(world, site);
+  const deer = world.makeAnimal('deer', pen.x, pen.y, 24, 'f');
+  deer.enclosureId = pen.id;
+  world.animals = [deer];
   person.x = pen.x; person.y = pen.y;
   pen.health = 30;
   const wood = world.village.wood, hunger = person.hunger;
@@ -214,6 +232,162 @@ test('repairing a damaged pen consumes wood and worker hunger', () => {
   assert.equal(world.village.wood, wood - HUSBANDRY.repairWood);
   assert.equal(pen.health, 30 + HUSBANDRY.repairHealth);
   assert.ok(person.hunger > hunger);
+});
+
+test('empty pen without restocking prospects does not spend wood on repairs', () => {
+  const { world, person, site } = preparedWorld(712);
+  const pen = builtPen(world, site);
+  person.x = pen.x; person.y = pen.y;
+  pen.health = 30;
+  const wood = world.village.wood;
+  assert.equal(world.manageHusbandry(person), false);
+  assert.equal(world.village.wood, wood);
+});
+
+test('a full pen can conceive and a newborn remains with its mother', () => {
+  const { world, site } = preparedWorld(713);
+  const pen = builtPen(world, site);
+  const mother = world.makeAnimal('deer', pen.x, pen.y, 24, 'f');
+  const father = world.makeAnimal('deer', pen.x, pen.y, 24, 'm');
+  const spare = world.makeAnimal('deer', pen.x, pen.y, 24, 'm');
+  for (const animal of [mother, father, spare]) { animal.enclosureId = pen.id; animal.hunger = 10; }
+  world.animals = [mother, father, spare];
+  world.getCell(pen.x, pen.y).plants = 500;
+  world.rand = () => 0;
+  world.updateAnimals();
+  assert.equal(mother.pregnant, SPECIES.deer.gestation);
+  for (let month = 0; month < SPECIES.deer.gestation; month++) world.updateAnimals();
+  const child = world.animals.find(animal => animal.motherId === mother.id);
+  assert.ok(child);
+  assert.equal(child.enclosureId, pen.id);
+  assert.equal(child.generation, 1);
+  assert.ok(Math.abs(child.docility - (mother.docility + father.docility) / 2) <= 0.05);
+  assert.deepEqual(child.familiarity, {});
+  assert.ok(world.penLoad(pen) > HUSBANDRY.pen.capacity);
+  assert.equal(world.herdSummary(pen).status, 'overcrowded');
+  assert.equal(validateWorld(world), true);
+});
+
+test('capture prioritizes a matching mate and slaughter preserves the breeding pair', () => {
+  const { world, person, site } = preparedWorld(714);
+  const pen = builtPen(world, site);
+  const resident = world.makeAnimal('deer', pen.x, pen.y, 24, 'f');
+  resident.enclosureId = pen.id;
+  const wrongSpecies = world.makeAnimal('boar', pen.x, pen.y, 24, 'm');
+  const wrongSex = world.makeAnimal('deer', pen.x, pen.y, 24, 'f');
+  const mate = world.makeAnimal('deer', pen.x, pen.y, 24, 'm');
+  world.animals = [resident, wrongSpecies, wrongSex, mate];
+  assert.equal(world.captureTarget(pen, person)?.id, mate.id);
+  mate.enclosureId = pen.id;
+  assert.equal(world.captureTarget(pen, person), null);
+  assert.equal(world.slaughterAnimal(person, mate), false);
+  const extra = world.makeAnimal('deer', pen.x, pen.y, 24, 'm');
+  extra.enclosureId = pen.id;
+  world.animals.push(extra);
+  person.x = pen.x; person.y = pen.y;
+  world.village.storage = [];
+  assert.equal(world.slaughterAnimal(person, extra), true);
+  const event = world.logs.find(item => item.action === 'slaughter');
+  assert.equal(event.animalId, extra.id);
+  assert.ok(event.stored > 0);
+  assert.equal(world.village.storage.find(batch => batch.source?.animalId === extra.id)?.amount, event.stored);
+  assert.equal(world.herdSummary(pen).managementGoal, 'maintain');
+  assert.equal(validateWorld(world), true);
+});
+
+test('a distant repair is a persistent trip that consumes material only on arrival', () => {
+  const { world, person, site } = preparedWorld(715);
+  const pen = builtPen(world, site);
+  const deer = world.makeAnimal('deer', pen.x, pen.y, 24, 'f');
+  deer.enclosureId = pen.id;
+  world.animals = [deer];
+  pen.health = 30;
+  const wood = world.village.wood;
+  assert.ok(Math.abs(person.x - pen.x) + Math.abs(person.y - pen.y) > 1);
+  assert.equal(world.manageHusbandry(person), true);
+  assert.equal(person.longTask?.type, 'carePen');
+  assert.equal(world.village.wood, wood);
+  for (let day = 0; day < 30 && person.longTask; day++) world.advancePenCare(person);
+  assert.equal(person.longTask, null);
+  assert.equal(world.village.wood, wood - HUSBANDRY.repairWood);
+  assert.equal(validateWorld(world), true);
+});
+
+test('version 4 pen saves migrate without inventing an earlier empty period', () => {
+  const { world, site } = preparedWorld(716);
+  const pen = builtPen(world, site);
+  const snapshot = saveWorld(world);
+  snapshot.version = 4;
+  delete snapshot.state.village.enclosures[0].emptySinceMonth;
+  const restored = loadWorld(snapshot);
+  assert.equal(restored.village.enclosures[0].emptySinceMonth, restored.month);
+  assert.equal(saveWorld(restored).version, 5);
+  assert.equal(restored.village.enclosures[0].id, pen.id);
+});
+
+test('version 4 captive saves restore unknown domestication history conservatively', () => {
+  const { world, site } = preparedWorld(720);
+  const pen = builtPen(world, site);
+  const deer = world.makeAnimal('deer', pen.x, pen.y, 24, 'f');
+  deer.enclosureId = pen.id;
+  world.animals = [deer];
+  const snapshot = saveWorld(world);
+  snapshot.version = 4;
+  delete snapshot.state.village.enclosures[0].emptySinceMonth;
+  for (const key of ['familiarity', 'docility', 'generation']) delete snapshot.state.animals[0][key];
+  const restored = loadWorld(snapshot);
+  assert.equal(restored.village.enclosures[0].emptySinceMonth, null);
+  assert.deepEqual(restored.animals[0].familiarity, {});
+  assert.equal(restored.animals[0].generation, 0);
+  assert.ok(restored.animals[0].docility > 0 && restored.animals[0].docility < 1);
+});
+
+test('animal care knowledge needs a captive, consumes real grain, and can be taught', () => {
+  const { world, person, site } = preparedWorld(717);
+  const pen = builtPen(world, site);
+  const deer = world.makeAnimal('deer', pen.x, pen.y, 24, 'f');
+  deer.enclosureId = pen.id;
+  world.animals = [deer];
+  person.x = pen.x; person.y = pen.y;
+  for (let month = 1; month <= 2; month++) { world.month = month; world.observe(person); }
+  assert.equal(person.knowledge.husbandry.evidence, 2);
+  const grain = world.foodByType().grain;
+  world.rand = () => 0;
+  assert.equal(world.startExperiment(person, 'husbandry'), true);
+  for (let month = 0; month < 3; month++) { world.month++; world.advanceExperiment(person); }
+  assert.equal(world.knows(person, 'husbandry'), true);
+  assert.equal(world.foodByType().grain, grain - 3 * HUSBANDRY.feedGrain);
+  const learner = world.makePerson(pen.x, pen.y, 300, 'm');
+  world.people.push(learner);
+  for (let month = 0; month < 3; month++) world.shareKnowledge();
+  assert.equal(world.knows(learner, 'husbandry'), true);
+  world.refreshTechnology();
+  assert.equal(world.technology.husbandry, true);
+  assert.equal(validateWorld(world), true);
+});
+
+test('natural seeded village breeds, repairs and converts real captive animals to stored meat', () => {
+  const world = new World(91);
+  for (let month = 0; month < 360; month++) world.step();
+  const actions = world.logs.map(event => event.action);
+  for (const action of ['captive-birth', 'pen-repair', 'slaughter']) assert.ok(actions.includes(action), action);
+  assert.ok(world.logs.filter(event => event.action === 'captive-birth').length >= 3);
+  assert.ok(world.logs.filter(event => event.action === 'slaughter').length >= 3);
+  assert.ok(world.logs.filter(event => event.action === 'slaughter').every(event => event.produced >= event.stored && event.stored > 0));
+  assert.equal(validateWorld(world), true);
+});
+
+test('a lone captive dies of old age, then an empty pen is abandoned without a blind rebuild', () => {
+  const world = new World(7);
+  for (let month = 0; month < 360; month++) world.step();
+  const pen = world.logs.find(event => event.action === 'pen-complete');
+  const death = world.logs.find(event => event.action === 'captive-death' && event.penId === pen?.penId);
+  const abandoned = world.logs.find(event => event.action === 'pen-abandoned' && event.penId === pen?.penId);
+  assert.ok(pen);
+  assert.equal(death?.cause, 'old-age');
+  assert.ok(abandoned && abandoned.month > death.month);
+  assert.equal(world.logs.filter(event => event.action === 'pen-start').length, 1);
+  assert.equal(validateWorld(world), true);
 });
 
 test('a version 3 world upgrades animals without inventing a captive history', () => {
@@ -228,7 +402,7 @@ test('a version 3 world upgrades animals without inventing a captive history', (
   const restored = loadWorld(snapshot);
   assert.ok(restored.animals.every(animal => animal.enclosureId == null && animal.motherId == null));
   assert.equal(restored.village.enclosures.length, 0);
-  assert.equal(saveWorld(restored).version, 4);
+  assert.equal(saveWorld(restored).version, 5);
 });
 
 test('unmodified seeded simulation can build a pen, capture, and enclose an animal', () => {

@@ -3,7 +3,8 @@
 export const KNOWLEDGE = {
   fire: { name: '保存火種', observation: 'wildfire', evidence: 1, duration: 2, materials: { wood: 3 }, hungerCost: 2, baseChance: 0.7 },
   tools: { name: '石製工具', observation: 'stone', evidence: 2, duration: 2, materials: { stone: 2, wood: 1 }, hungerCost: 2, baseChance: 0.72 },
-  farming: { name: '種植作物', observation: 'regrowth', evidence: 3, duration: 4, materials: { seeds: 2, wood: 2 }, hungerCost: 3, baseChance: 0.44 }
+  farming: { name: '種植作物', observation: 'regrowth', evidence: 3, duration: 4, materials: { seeds: 2, wood: 2 }, hungerCost: 3, baseChance: 0.44 },
+  husbandry: { name: '動物照護', observation: 'animal-care', evidence: 2, duration: 3, materials: { wood: 1 }, hungerCost: 2, baseChance: 0.6 }
 };
 
 export const COGNITION = {

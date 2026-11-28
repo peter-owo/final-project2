@@ -50,7 +50,7 @@ export class World {
     this.farmWorkersThisMonth = 0;
     this.huntWorkersThisMonth = 0;
     this.extinct = new Set();
-    this.technology = { fire: false, tools: false, farming: false };
+    this.technology = { fire: false, tools: false, farming: false, husbandry: false };
     this.cells = Array.from({ length: HEIGHT }, (_, y) => Array.from({ length: WIDTH }, (_, x) => this.makeCell(x, y)));
     this.seedLife();
     this.log('第一批人來到島上。森林與草地已有野生動物。', 'origin');

@@ -25,7 +25,8 @@ export function validateWorld(world) {
     if (person.plan && (!KNOWLEDGE[person.plan.kind] || !Number.isInteger(person.plan.progress) || person.plan.progress < 0 || person.plan.progress >= KNOWLEDGE[person.plan.kind].duration || !['active', 'paused'].includes(person.plan.status) || (validMap && !world.isLand(person.plan.x, person.plan.y)))) errors.push(`invalid plan for ${person.id}`);
     if (!nonnegative(person.socialNeed) || person.socialNeed > 100 || !Array.isArray(person.knownPeople) || !nonnegative(person.animalObservations)) errors.push(`invalid social state for ${person.id}`);
     if (person.partnerId != null && (person.partnerId === person.id || !world.people.some(partner => partner.id === person.partnerId && partner.partnerId === person.id))) errors.push(`invalid partner for ${person.id}`);
-    if (person.longTask && (!['meet', 'relocate', 'leadAnimal', 'approachAnimal'].includes(person.longTask.type) || !Number.isInteger(person.longTask.id) || !['active', 'paused'].includes(person.longTask.status) || (validMap && !world.isLand(person.longTask.x, person.longTask.y)))) errors.push(`invalid long task for ${person.id}`);
+    if (person.longTask && (!['meet', 'relocate', 'leadAnimal', 'approachAnimal', 'carePen'].includes(person.longTask.type) || !Number.isInteger(person.longTask.id) || !['active', 'paused'].includes(person.longTask.status) || (validMap && !world.isLand(person.longTask.x, person.longTask.y)))) errors.push(`invalid long task for ${person.id}`);
+    if (person.longTask?.type === 'carePen' && (!world.village.enclosures.some(pen => pen.id === person.longTask.penId) || !['repair', 'feed', 'slaughter'].includes(person.longTask.kind))) errors.push(`invalid pen care for ${person.id}`);
     if (person.motherId === person.id || person.fatherId === person.id) errors.push(`self parent for ${person.id}`);
   }
   if (!world.village || !Array.isArray(world.village.houses) || !Array.isArray(world.village.storage) || !Array.isArray(world.village.construction) || !Array.isArray(world.village.fields) || !Array.isArray(world.village.reservations) || !Array.isArray(world.village.enclosures) || !Array.isArray(world.village.penConstruction) || !nonnegative(world.feedUsedThisMonth)) errors.push('invalid settlement');
@@ -44,13 +45,15 @@ export function validateWorld(world) {
     }
     for (const pen of world.village.enclosures) {
       if (!Number.isInteger(pen.id) || ids.has(pen.id) || !finite(pen.health) || pen.health <= 0 || (validMap && !world.isLand(pen.x, pen.y))) errors.push(`invalid enclosure ${pen.id}`);
+      if (pen.emptySinceMonth != null && (!Number.isInteger(pen.emptySinceMonth) || pen.emptySinceMonth > world.month || pen.emptySinceMonth < pen.builtMonth)) errors.push(`invalid empty period for enclosure ${pen.id}`);
       ids.add(pen.id);
       const footprint = world.penCells(pen);
       if (!footprint.length || footprint.length !== new Set(footprint.map(cell => `${cell.x},${cell.y}`)).size || footprint.some(cell => cell.terrain === 'water' || Math.abs(cell.x - pen.x) > 1 || Math.abs(cell.y - pen.y) > 1)) errors.push(`invalid enclosure footprint ${pen.id}`);
-      if (world.penOccupancy(pen) > HUSBANDRY.pen.capacity) errors.push(`overfull enclosure ${pen.id}`);
+      if (world.penLoad(pen) > HUSBANDRY.pen.capacity + 2) errors.push(`excessive overcrowding in enclosure ${pen.id}`);
     }
     for (const animal of world.animals) {
       if (!nonnegative(animal.stress) || animal.stress > 100 || !Number.isInteger(animal.lastFedMonth)) errors.push(`invalid husbandry state for ${animal.id}`);
+      if (!nonnegative(animal.docility) || animal.docility > 1 || !Number.isInteger(animal.generation) || animal.generation < 0 || !animal.familiarity || typeof animal.familiarity !== 'object' || Object.values(animal.familiarity).some(value => !finite(value) || value < -100 || value > 100)) errors.push(`invalid domestication state for ${animal.id}`);
       if (animal.enclosureId != null && (!world.village.enclosures.some(pen => pen.id === animal.enclosureId && world.penCells(pen).some(cell => cell.x === animal.x && cell.y === animal.y)) || animal.ledById != null)) errors.push(`invalid enclosure assignment for ${animal.id}`);
       if (animal.ledById != null && (!world.people.some(person => person.id === animal.ledById && person.longTask?.type === 'leadAnimal' && person.longTask.targetId === animal.id && person.longTask.penId === animal.ledToPenId) || !world.village.enclosures.some(pen => pen.id === animal.ledToPenId))) errors.push(`invalid leading for ${animal.id}`);
     }
@@ -59,7 +62,10 @@ export function validateWorld(world) {
       ids.add(field.id);
     }
     if (world.village.farmPlots !== world.village.fields.length) errors.push('farm plot count mismatch');
-    for (const batch of world.village.storage) if (!FOOD[batch.type] || !nonnegative(batch.amount) || !finite(batch.quality)) errors.push('invalid food batch');
+    for (const batch of world.village.storage) {
+      if (!FOOD[batch.type] || !nonnegative(batch.amount) || !finite(batch.quality)) errors.push('invalid food batch');
+      if (batch.source && (batch.type !== 'meat' || !Number.isInteger(batch.source.animalId) || !Number.isInteger(batch.source.penId))) errors.push('invalid food provenance');
+    }
     for (const resource of ['wood', 'stone', 'thatch', 'seeds']) if (!nonnegative(world.village[resource])) errors.push(`invalid ${resource}`);
     if (world.totalFood() > world.storageCapacity() + 0.00001) errors.push('food exceeds storage capacity');
     const homeIds = new Set(world.village.houses.map(house => house.id));

@@ -161,6 +161,7 @@ export const socialSystem = {
       task.status = 'active';
       if (task.type === 'leadAnimal') { person.onExpedition = true; this.advanceLeading(person); continue; }
       if (task.type === 'approachAnimal') { person.onExpedition = true; this.advanceApproach(person); continue; }
+      if (task.type === 'carePen') { person.onExpedition = true; this.advancePenCare(person); continue; }
       person.onExpedition = true;
       if (task.type === 'meet' && task.targetId != null && !this.people.some(other => other.id === task.targetId)) { this.cancelLongTask(person, '相會對象已不在'); continue; }
       if (task.type === 'relocate' && !this.village.houses.some(house => house.id === task.targetId)) { this.cancelLongTask(person, '房屋已不存在'); continue; }

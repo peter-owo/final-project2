@@ -7,18 +7,58 @@ export const husbandrySystem = {
   penCells(pen) { return (pen.cells || [{ x: pen.x, y: pen.y }]).map(position => this.getCell(position.x, position.y)).filter(Boolean); },
   enclosureOf(animal) { return this.village.enclosures.find(pen => pen.id === animal.enclosureId) || null; },
   penOccupancy(pen) { return this.animals.filter(animal => animal.enclosureId === pen.id && animal.health > 0).length; },
-  penHasRoom(pen) { return pen.health > 0 && this.penOccupancy(pen) + this.animals.filter(animal => animal.ledToPenId === pen.id && animal.health > 0).length < HUSBANDRY.pen.capacity; },
+  penLoad(pen) { return this.animals.filter(animal => animal.enclosureId === pen.id && animal.health > 0).reduce((sum, animal) => sum + (animal.age < SPECIES[animal.species].maturity ? HUSBANDRY.birthSpace : 1), 0); },
+  penHasRoom(pen) {
+    const reserved = this.animals.filter(animal => animal.ledToPenId === pen.id && animal.health > 0).length;
+    const expectedBirths = this.animals.filter(animal => animal.enclosureId === pen.id && animal.pregnant > 0 && animal.health > 0).length * HUSBANDRY.birthSpace;
+    return pen.health > 0 && this.penLoad(pen) + reserved + expectedBirths + 1 <= HUSBANDRY.pen.capacity;
+  },
+  herdSummary(pen) {
+    const herd = this.animals.filter(animal => animal.enclosureId === pen.id && animal.health > 0);
+    const speciesComposition = Object.fromEntries(Object.keys(HUSBANDRY.captureChance).map(species => [species, herd.filter(animal => animal.species === species).length]));
+    const recent = this.logs.filter(event => event.penId === pen.id);
+    const lastBirthTime = recent.find(event => event.action === 'captive-birth')?.month ?? null;
+    const lastDeathTime = recent.find(event => event.action === 'captive-death' || event.action === 'slaughter')?.month ?? null;
+    const forage = this.penCells(pen).reduce((sum, cell) => sum + cell.plants, 0);
+    const feedReserve = this.foodByType().grain;
+    const load = this.penLoad(pen);
+    const fertile = animal => animal.age >= SPECIES[animal.species].maturity && animal.age < SPECIES[animal.species].maxAge && animal.health > 45;
+    const fertileMaleCount = herd.filter(animal => animal.sex === 'm' && fertile(animal)).length;
+    const fertileFemaleCount = herd.filter(animal => animal.sex === 'f' && fertile(animal)).length;
+    const breedingPair = Object.keys(speciesComposition).some(species => herd.some(animal => animal.species === species && animal.sex === 'm' && fertile(animal)) && herd.some(animal => animal.species === species && animal.sex === 'f' && fertile(animal)));
+    const feedShortage = herd.length > 0 && forage < herd.length * HUSBANDRY.minimumForage && feedReserve < herd.length * HUSBANDRY.feedGrain;
+    const status = pen.health < HUSBANDRY.pen.health * HUSBANDRY.repairBelowFraction ? 'damaged' : !herd.length ? 'empty' : feedShortage ? 'feed-shortage' : load > HUSBANDRY.pen.capacity ? 'overcrowded' : breedingPair ? 'breeding' : 'understocked';
+    return { herdId: pen.id, speciesComposition, maleCount: herd.filter(animal => animal.sex === 'm').length, femaleCount: herd.filter(animal => animal.sex === 'f').length, fertileMaleCount, fertileFemaleCount, juvenileCount: herd.filter(animal => !fertile(animal) && animal.age < SPECIES[animal.species].maturity).length, pregnantCount: herd.filter(animal => animal.pregnant > 0).length, averageHealth: herd.length ? herd.reduce((sum, animal) => sum + animal.health, 0) / herd.length : 0, averageStress: herd.length ? herd.reduce((sum, animal) => sum + animal.stress, 0) / herd.length : 0, averageDocility: herd.length ? herd.reduce((sum, animal) => sum + animal.docility, 0) / herd.length : 0, highestGeneration: Math.max(0, ...herd.map(animal => animal.generation)), feedDemand: herd.length * HUSBANDRY.feedGrain, feedReserve, forage, birthCapacity: Math.max(0, HUSBANDRY.pen.capacity - load), lastBirthTime, lastDeathTime, populationTrend: lastBirthTime != null && (lastDeathTime == null || lastBirthTime > lastDeathTime) ? 'growing' : lastDeathTime != null ? 'declining' : 'stable', managementGoal: feedShortage ? 'secure-feed' : !herd.length ? 'restock' : !breedingPair ? 'find-mate' : load > HUSBANDRY.pen.capacity ? 'reduce-herd' : 'maintain', status };
+  },
+  captureTarget(pen, person) {
+    const residents = this.animals.filter(animal => animal.enclosureId === pen.id && animal.health > 0);
+    const viable = residents.filter(animal => animal.age < SPECIES[animal.species].maxAge - SPECIES[animal.species].gestation && animal.health > 45);
+    const candidates = this.animals.filter(animal => HUSBANDRY.captureChance[animal.species] && animal.health > 45 && animal.enclosureId == null && animal.ledById == null && animal.age >= SPECIES[animal.species].maturity && animal.age < SPECIES[animal.species].maxAge - SPECIES[animal.species].gestation && distance(animal, pen) <= HUSBANDRY.nearbyPreyRadius && distance(animal, person) <= 8);
+    if (!residents.length) return candidates.sort((a, b) => a.age - b.age || distance(a, person) - distance(b, person))[0] || null;
+    const species = viable[0]?.species;
+    if (!species || viable.some(animal => animal.species === species && animal.sex === 'f') && viable.some(animal => animal.species === species && animal.sex === 'm')) return null;
+    const missingSex = viable.some(animal => animal.species === species && animal.sex === 'f') ? 'm' : 'f';
+    return candidates.filter(animal => animal.species === species && animal.sex === missingSex).sort((a, b) => a.age - b.age || distance(a, person) - distance(b, person))[0] || null;
+  },
+  penRestockProspect(pen) {
+    if (this.foodByType().grain < HUSBANDRY.feedGrain || this.storedNutrition() < this.people.length * HUSBANDRY.feedReservePerPerson || this.penCells(pen).reduce((sum, cell) => sum + cell.plants, 0) < HUSBANDRY.minimumForage) return false;
+    const local = this.animals.filter(animal => HUSBANDRY.captureChance[animal.species] && animal.enclosureId == null && animal.ledById == null && animal.health > 45 && animal.age >= SPECIES[animal.species].maturity && animal.age < SPECIES[animal.species].maxAge - SPECIES[animal.species].gestation && distance(animal, pen) <= HUSBANDRY.nearbyPreyRadius);
+    return Object.keys(HUSBANDRY.captureChance).some(species => local.some(animal => animal.species === species && animal.sex === 'f') && local.some(animal => animal.species === species && animal.sex === 'm'));
+  },
 
-  findPenSite(person = null) {
+  findPenSite(person = null, requirePrey = false) {
     const candidates = this.landCells().filter(cell => cell.terrain === 'grass' && !cell.hazard && !cell.tree && !cell.settlement && distance(cell, this.village) <= Math.min(HUSBANDRY.siteRadius, 5) && distance(cell, this.village) > 2 && (!person || distance(person, cell) <= 5) && this.penFootprint(cell).every(tile => tile && tile.terrain !== 'water' && !tile.hazard && !tile.settlement && !this.village.enclosures.some(pen => this.penCells(pen).some(existing => existing.x === tile.x && existing.y === tile.y)) && !this.village.penConstruction.some(site => distance(site, tile) <= 2) && !this.village.houses.some(house => house.x === tile.x && house.y === tile.y) && !this.village.construction.some(site => site.x === tile.x && site.y === tile.y) && !this.village.fields.some(field => field.x === tile.x && field.y === tile.y)));
-    const nearbyPrey = cell => this.animals.filter(animal => HUSBANDRY.captureChance[animal.species] && animal.health > 0 && distance(animal, cell) <= 6).length;
-    candidates.sort((a, b) => nearbyPrey(b) - nearbyPrey(a) || distance(a, this.village) - distance(b, this.village));
-    return candidates[0] || null;
+    const nearbyPrey = cell => this.animals.filter(animal => HUSBANDRY.captureChance[animal.species] && animal.health > 45 && animal.age < SPECIES[animal.species].maxAge - SPECIES[animal.species].gestation && distance(animal, cell) <= HUSBANDRY.nearbyPreyRadius).length;
+    const viable = requirePrey ? candidates.filter(cell => nearbyPrey(cell) >= HUSBANDRY.minimumLocalPrey && this.penFootprint(cell).reduce((sum, tile) => sum + tile.plants, 0) >= HUSBANDRY.minimumForage) : candidates;
+    viable.sort((a, b) => nearbyPrey(b) - nearbyPrey(a) || distance(a, this.village) - distance(b, this.village));
+    return viable[0] || null;
   },
 
   startPenConstruction(person) {
+    const lastLoss = this.logs.find(event => event.action === 'pen-destroyed' || event.action === 'pen-abandoned');
+    if (lastLoss && this.month - lastLoss.month < HUSBANDRY.rebuildCooldownMonths) return false;
     if (person.age < SOCIAL.childWorkAgeMonths || person.hunger >= ACTIONS.buildShelter.maximumWorkerHunger || this.village.enclosures.length + this.village.penConstruction.length >= 2 || this.storedNutrition() < this.people.length * HUSBANDRY.penBuildFoodReserve || this.animals.filter(animal => ['deer', 'boar'].includes(animal.species) && animal.health > 0).length < HUSBANDRY.penBuildAnimalMinimum) return false;
-    const site = this.findPenSite(person);
+    const site = this.findPenSite(person, true);
     if (!site || distance(person, site) > 5 || Object.entries(HUSBANDRY.pen.materials).some(([kind, amount]) => this.village[kind] < amount)) return false;
     for (const [kind, amount] of Object.entries(HUSBANDRY.pen.materials)) this.village[kind] -= amount;
     this.village.penConstruction.push({ id: ++this.id, x: site.x, y: site.y, progress: 0, workers: 0, managerId: person.id });
@@ -32,13 +72,15 @@ export const husbandrySystem = {
     const done = this.village.penConstruction.filter(site => site.progress >= HUSBANDRY.pen.work);
     this.village.penConstruction = this.village.penConstruction.filter(site => site.progress < HUSBANDRY.pen.work);
     for (const site of done) {
-      this.village.enclosures.push({ id: site.id, x: site.x, y: site.y, entranceX: site.x, entranceY: site.y, cells: this.penFootprint(site).map(cell => ({ x: cell.x, y: cell.y })), health: HUSBANDRY.pen.health, managerId: site.managerId, builtMonth: this.month });
+      this.village.enclosures.push({ id: site.id, x: site.x, y: site.y, entranceX: site.x, entranceY: site.y, cells: this.penFootprint(site).map(cell => ({ x: cell.x, y: cell.y })), health: HUSBANDRY.pen.health, managerId: site.managerId, builtMonth: this.month, emptySinceMonth: this.month });
       this.log(`(${site.x}, ${site.y}) 的木柵圈完工，可容納 ${HUSBANDRY.pen.capacity} 隻動物。`, 'husbandry', { action: 'pen-complete', penId: site.id, x: site.x, y: site.y });
     }
   },
 
   updatePens() {
     for (const pen of this.village.enclosures) {
+      if (this.penOccupancy(pen)) pen.emptySinceMonth = null;
+      else if (pen.emptySinceMonth == null) pen.emptySinceMonth = this.month;
       pen.health -= HUSBANDRY.pen.wear;
       const hazards = this.penCells(pen).map(cell => cell.hazard);
       if (hazards.includes('fire')) pen.health -= 35;
@@ -47,10 +89,35 @@ export const husbandrySystem = {
     }
     const destroyed = this.village.enclosures.filter(pen => pen.health <= 0);
     for (const pen of destroyed) {
-      for (const animal of this.animals) if (animal.enclosureId === pen.id || animal.ledToPenId === pen.id) { animal.enclosureId = null; animal.ledToPenId = null; animal.ledById = null; }
+      for (const animal of this.animals) if (animal.enclosureId === pen.id || animal.ledToPenId === pen.id) {
+        this.log(`${animal.id} 號動物因圍欄損毀離開圈養。`, 'husbandry', { action: 'captive-exit', animalId: animal.id, penId: pen.id, cause: 'pen-destroyed' });
+        animal.enclosureId = null; animal.ledToPenId = null; animal.ledById = null;
+      }
       this.log(`${pen.id} 號木柵圈損毀，圈內動物回到野外。`, 'husbandry', { action: 'pen-destroyed', penId: pen.id });
     }
-    this.village.enclosures = this.village.enclosures.filter(pen => pen.health > 0);
+    const abandoned = this.village.enclosures.filter(pen => pen.health > 0 && pen.emptySinceMonth != null && this.month - pen.emptySinceMonth >= HUSBANDRY.abandonAfterEmptyMonths && !this.penRestockProspect(pen));
+    for (const pen of abandoned) this.log(`${pen.id} 號木柵圈長期空置，缺少可配對動物或飼料，村民停止維護。`, 'husbandry', { action: 'pen-abandoned', penId: pen.id, reason: 'no-breeding-prospect' });
+    const abandonedIds = new Set(abandoned.map(pen => pen.id));
+    this.village.enclosures = this.village.enclosures.filter(pen => pen.health > 0 && !abandonedIds.has(pen.id));
+    for (const person of this.people) if (person.longTask?.type === 'carePen' && !this.village.enclosures.some(pen => pen.id === person.longTask.penId)) this.cancelLongTask(person, '圍欄已不存在');
+  },
+
+  slaughterAnimal(person, animal) {
+    const pen = this.enclosureOf(animal);
+    if (!pen || animal.health <= 0 || animal.age < SPECIES[animal.species].maturity || distance(person, animal) > 1 || this.storageCapacity() - this.totalFood() < 1) return false;
+    const herd = this.animals.filter(item => item.enclosureId === pen.id && item.health > 0);
+    const remaining = herd.filter(item => item !== animal);
+    const hasPair = species => remaining.some(item => item.species === species && item.sex === 'f' && item.age >= SPECIES[species].maturity && item.age < SPECIES[species].maxAge) && remaining.some(item => item.species === species && item.sex === 'm' && item.age >= SPECIES[species].maturity && item.age < SPECIES[species].maxAge);
+    if (herd.length <= 2 || !hasPair(animal.species)) return false;
+    const produced = HUSBANDRY.slaughterYield[animal.species] * Math.min(1, Math.max(0.3, animal.health / LIFE.maximumHealth));
+    const stored = this.storeFood('meat', produced, { animalId: animal.id, penId: pen.id });
+    animal.health = 0;
+    this.animals = this.animals.filter(item => item !== animal);
+    this.animalDeathsThisMonth[animal.species] = (this.animalDeathsThisMonth[animal.species] || 0) + 1;
+    person.hunger = clamp(person.hunger + HUSBANDRY.slaughterHunger, 0, LIFE.maximumHunger);
+    person.task = '屠宰圈養動物';
+    this.log(`${person.id} 屠宰圍欄 #${pen.id} 的${SPECIES[animal.species].name} #${animal.id}，取得 ${stored.toFixed(1)} 份肉。`, 'husbandry', { action: 'slaughter', actorId: person.id, animalId: animal.id, penId: pen.id, produced, stored, wasted: produced - stored });
+    return true;
   },
 
   takeFeed(amount) {
@@ -73,10 +140,47 @@ export const husbandrySystem = {
     if (taken < HUSBANDRY.feedGrain - 0.0001) throw new Error('Feed reservation failed');
     animal.lastFedMonth = this.month;
     animal.hunger = clamp(animal.hunger - HUSBANDRY.feedHungerRelief, 0, LIFE.maximumHunger);
-    animal.stress = Math.max(0, animal.stress - HUSBANDRY.stressRecovery);
+    animal.familiarity[person.id] = Math.min(100, (animal.familiarity[person.id] || 0) + HUSBANDRY.familiarityGainOnFeed);
+    animal.stress = Math.max(0, animal.stress - HUSBANDRY.stressRecovery - Math.max(0, animal.familiarity[person.id]) / 25);
     person.hunger = clamp(person.hunger + 1, 0, LIFE.maximumHunger);
     person.task = '餵養圈養動物';
     this.feedUsedThisMonth += taken;
+    return true;
+  },
+
+  advancePenCare(person) {
+    const task = person.longTask;
+    if (task?.type !== 'carePen') return false;
+    const pen = this.village.enclosures.find(item => item.id === task.penId);
+    if (!pen || this.absoluteDay() > task.expiresDay) { this.cancelLongTask(person, '圍欄照護無法完成'); return false; }
+    if (distance(person, pen) > 1) {
+      this.moveToward(person, pen, 1);
+      person.hunger = clamp(person.hunger + ACTIONS.walk.hungerCost, 0, LIFE.maximumHunger);
+      person.task = '前往圍欄照護';
+      return true;
+    }
+    person.longTask = null;
+    person.onExpedition = false;
+    if (task.kind === 'repair' && pen.health < HUSBANDRY.pen.health * HUSBANDRY.repairBelowFraction && this.village.wood >= HUSBANDRY.repairWood) return this.repairPen(person, pen);
+    if (task.kind === 'feed') {
+      const animal = this.animals.find(item => item.id === task.animalId && item.enclosureId === pen.id && item.health > 0);
+      if (animal) return this.feedAnimal(person, animal);
+    }
+    if (task.kind === 'slaughter') {
+      const animal = this.animals.find(item => item.id === task.animalId && item.enclosureId === pen.id && item.health > 0);
+      if (animal && distance(person, animal) > 1) { person.longTask = task; this.moveToward(person, animal, 1); person.hunger = clamp(person.hunger + ACTIONS.walk.hungerCost, 0, LIFE.maximumHunger); return true; }
+      if (animal) return this.slaughterAnimal(person, animal);
+    }
+    return false;
+  },
+
+  repairPen(person, pen) {
+    if (distance(person, pen) > 1 || pen.health <= 0 || this.village.wood < HUSBANDRY.repairWood) return false;
+    this.village.wood -= HUSBANDRY.repairWood;
+    pen.health = Math.min(HUSBANDRY.pen.health, pen.health + HUSBANDRY.repairHealth);
+    person.hunger = clamp(person.hunger + HUSBANDRY.captureLaborHunger, 0, LIFE.maximumHunger);
+    person.task = '修理木柵圈';
+    this.log(`${person.id} 號村民消耗 ${HUSBANDRY.repairWood} 木頭修理 ${pen.id} 號木柵圈。`, 'husbandry', { actorId: person.id, penId: pen.id, action: 'pen-repair' });
     return true;
   },
 
@@ -84,25 +188,27 @@ export const husbandrySystem = {
     if (person.longTask || person.plan || person.age < SOCIAL.childWorkAgeMonths) return false;
     const pens = this.village.enclosures.filter(pen => pen.health > 0);
     if (!pens.length && !this.village.penConstruction.length && this.rand() < HUSBANDRY.penBuildChance) return this.startPenConstruction(person);
-    const damaged = pens.find(pen => pen.health < HUSBANDRY.pen.health * HUSBANDRY.repairBelowFraction && this.village.wood >= HUSBANDRY.repairWood);
+    const damaged = pens.find(pen => pen.health < HUSBANDRY.pen.health * HUSBANDRY.repairBelowFraction && this.village.wood >= HUSBANDRY.repairWood && (this.penOccupancy(pen) || this.penRestockProspect(pen) && this.captureTarget(pen, person)) && !this.people.some(other => other.longTask?.type === 'carePen' && other.longTask.kind === 'repair' && other.longTask.penId === pen.id));
     if (damaged) {
-      if (distance(person, damaged) > 1) { this.moveToward(person, damaged, 1); person.task = '前往修理木柵圈'; return true; }
-      this.village.wood -= HUSBANDRY.repairWood;
-      damaged.health = Math.min(HUSBANDRY.pen.health, damaged.health + HUSBANDRY.repairHealth);
-      person.hunger = clamp(person.hunger + HUSBANDRY.captureLaborHunger, 0, LIFE.maximumHunger);
-      person.task = '修理木柵圈';
-      this.log(`${person.id} 號村民消耗 ${HUSBANDRY.repairWood} 木頭修理 ${damaged.id} 號木柵圈。`, 'husbandry', { actorId: person.id, penId: damaged.id, action: 'pen-repair' });
-      return true;
+      if (distance(person, damaged) > 1) { person.longTask = { id: ++this.id, type: 'carePen', kind: 'repair', penId: damaged.id, x: damaged.x, y: damaged.y, createdDay: this.absoluteDay(), expiresDay: this.absoluteDay() + HUSBANDRY.leadTaskDays, status: 'active', progress: 0 }; person.onExpedition = true; person.task = '前往修理木柵圈'; return true; }
+      return this.repairPen(person, damaged);
     }
     for (const pen of pens) {
       const hungry = this.animals.find(animal => animal.enclosureId === pen.id && animal.health > 0 && animal.hunger > 25 && animal.lastFedMonth !== this.month);
-      if (!hungry || this.foodByType().grain < HUSBANDRY.feedGrain || this.storedNutrition() < this.people.length * HUSBANDRY.feedReservePerPerson) continue;
-      if (distance(person, pen) > 1) { this.moveToward(person, pen, 1); person.task = '前往木柵圈餵食'; return true; }
+      if (!hungry || this.people.some(other => other.longTask?.type === 'carePen' && other.longTask.kind === 'feed' && other.longTask.animalId === hungry.id) || this.foodByType().grain < HUSBANDRY.feedGrain || this.storedNutrition() < this.people.length * HUSBANDRY.feedReservePerPerson) continue;
+      if (distance(person, pen) > 1) { person.longTask = { id: ++this.id, type: 'carePen', kind: 'feed', penId: pen.id, animalId: hungry.id, x: pen.x, y: pen.y, createdDay: this.absoluteDay(), expiresDay: this.absoluteDay() + HUSBANDRY.leadTaskDays, status: 'active', progress: 0 }; person.onExpedition = true; person.task = '前往木柵圈餵食'; return true; }
       return this.feedAnimal(person, hungry);
     }
-    const pen = pens.find(item => this.penHasRoom(item));
-    if (!pen || this.foodByType().grain < HUSBANDRY.feedGrain || this.storedNutrition() < this.people.length * HUSBANDRY.feedReservePerPerson || this.rand() >= HUSBANDRY.captureChancePerMonth) return false;
-    const target = this.animals.filter(animal => HUSBANDRY.captureChance[animal.species] && animal.health > 0 && animal.enclosureId == null && animal.ledById == null && distance(animal, pen) <= 7 && distance(animal, person) <= 8).sort((a, b) => distance(a, person) - distance(b, person))[0];
+    for (const pen of pens) {
+      const herd = this.animals.filter(animal => animal.enclosureId === pen.id && animal.health > 0);
+      const spare = herd.find(animal => animal.age >= SPECIES[animal.species].maturity && herd.length > 2 && (this.penLoad(pen) >= HUSBANDRY.pen.capacity || animal.age > SPECIES[animal.species].maxAge * 0.8) && !this.people.some(other => other.longTask?.type === 'carePen' && other.longTask.kind === 'slaughter' && other.longTask.animalId === animal.id) && herd.some(other => other !== animal && other.species === animal.species && other.sex === 'm' && other.age >= SPECIES[other.species].maturity && other.age < SPECIES[other.species].maxAge) && herd.some(other => other !== animal && other.species === animal.species && other.sex === 'f' && other.age >= SPECIES[other.species].maturity && other.age < SPECIES[other.species].maxAge));
+      if (!spare || this.storageCapacity() - this.totalFood() < 1) continue;
+      if (distance(person, spare) > 1) { person.longTask = { id: ++this.id, type: 'carePen', kind: 'slaughter', penId: pen.id, animalId: spare.id, x: pen.x, y: pen.y, createdDay: this.absoluteDay(), expiresDay: this.absoluteDay() + HUSBANDRY.leadTaskDays, status: 'active', progress: 0 }; person.onExpedition = true; person.task = '前往圍欄管理族群'; return true; }
+      if (this.slaughterAnimal(person, spare)) return true;
+    }
+    const pen = pens.find(item => this.penHasRoom(item) && this.herdSummary(item).forage >= HUSBANDRY.minimumForage && this.captureTarget(item, person));
+    if (!pen || this.herdSummary(pen).forage < HUSBANDRY.minimumForage || this.foodByType().grain < HUSBANDRY.feedGrain || this.storedNutrition() < this.people.length * HUSBANDRY.feedReservePerPerson || this.rand() >= HUSBANDRY.captureChancePerMonth) return false;
+    const target = this.captureTarget(pen, person);
     if (!target) return false;
     if (distance(person, target) > HUSBANDRY.captureRadius) {
       person.longTask = { id: ++this.id, type: 'approachAnimal', targetId: target.id, penId: pen.id, x: target.x, y: target.y, createdDay: this.absoluteDay(), expiresDay: this.absoluteDay() + HUSBANDRY.leadTaskDays, status: 'active', progress: 0 };
@@ -118,7 +224,9 @@ export const husbandrySystem = {
     person.hunger = clamp(person.hunger + HUSBANDRY.captureLaborHunger, 0, LIFE.maximumHunger);
     const bait = this.takeFeed(HUSBANDRY.feedGrain);
     this.feedUsedThisMonth += bait;
-    if (this.rand() >= HUSBANDRY.captureChance[animal.species]) {
+    const chance = clamp(HUSBANDRY.captureChance[animal.species] + (animal.familiarity[person.id] || 0) / 1000, 0.05, 0.9);
+    animal.familiarity[person.id] = Math.max(-100, (animal.familiarity[person.id] || 0) - HUSBANDRY.familiarityLossOnCapture);
+    if (this.rand() >= chance) {
       if (this.rand() < HUSBANDRY.captureInjuryChance) { person.health -= HUSBANDRY.captureInjury; person.injury += HUSBANDRY.captureInjury; }
       this.flee(animal, person);
       this.log(`${person.id} 號村民捕捉 ${animal.id} 號${SPECIES[animal.species].name}失敗，動物逃離。`, 'husbandry', { actorId: person.id, animalId: animal.id, action: 'capture-fail' });

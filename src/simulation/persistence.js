@@ -3,7 +3,7 @@ import { validateWorld } from './validate.js';
 import { KNOWLEDGE } from '../../rules/index.js';
 
 export const SAVE_FORMAT = 'island-chronicle-world';
-export const SAVE_VERSION = 4;
+export const SAVE_VERSION = 5;
 
 function upgradeV1(oldState) {
   const state = structuredClone(oldState);
@@ -47,6 +47,18 @@ function upgradeV3(oldState) {
   return state;
 }
 
+function upgradeV4(oldState) {
+  const state = structuredClone(oldState);
+  state.technology.husbandry = false;
+  for (const pen of state.village.enclosures) if (!Object.hasOwn(pen, 'emptySinceMonth')) pen.emptySinceMonth = state.animals.some(animal => animal.enclosureId === pen.id && animal.health > 0) ? null : state.month;
+  for (const animal of state.animals) {
+    animal.familiarity = {};
+    animal.docility = 0.35 + ((animal.id * 73 + state.seed * 19) % 31) / 100;
+    animal.generation = 0;
+  }
+  return state;
+}
+
 export function saveWorld(world) {
   validateWorld(world);
   const state = Object.fromEntries(Object.keys(world).map(key => [key, key === 'extinct' ? [...world.extinct] : structuredClone(world[key])]));
@@ -54,9 +66,10 @@ export function saveWorld(world) {
 }
 
 export function loadWorld(snapshot) {
-  if (!snapshot || snapshot.format !== SAVE_FORMAT || ![1, 2, 3, SAVE_VERSION].includes(snapshot.version) || !snapshot.state || typeof snapshot.state !== 'object') throw new Error('Unsupported or invalid world save');
+  if (!snapshot || snapshot.format !== SAVE_FORMAT || ![1, 2, 3, 4, SAVE_VERSION].includes(snapshot.version) || !snapshot.state || typeof snapshot.state !== 'object') throw new Error('Unsupported or invalid world save');
   const socialState = snapshot.version === 1 ? upgradeV2(upgradeV1(snapshot.state)) : snapshot.version === 2 ? upgradeV2(snapshot.state) : snapshot.state;
-  const state = snapshot.version < 4 ? upgradeV3(socialState) : socialState;
+  const husbandryState = snapshot.version < 4 ? upgradeV3(socialState) : socialState;
+  const state = snapshot.version < 5 ? upgradeV4(husbandryState) : husbandryState;
   const world = new World(state.seed);
   for (const key of Object.keys(world)) {
     if (!Object.hasOwn(state, key)) throw new Error(`World save is missing ${key}`);
