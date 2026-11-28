@@ -74,6 +74,23 @@ export function renderWorld(canvas, world, selected = null, aim = false) {
     ctx.fillStyle = field.phase === 'ripe' ? '#dfc16e' : field.phase === 'growing' ? '#8fab65' : '#a08458';
     for (let i = 0; i < 3; i++) ctx.fillRect(x + 3 + i * 6, y + 3, 2, 14);
   }
+  for (const pen of world.village.enclosures) {
+    for (const cell of world.penCells(pen)) {
+      const x = cell.x * TILE, y = cell.y * TILE;
+      ctx.fillStyle = 'rgba(142,105,62,.16)'; ctx.fillRect(x, y, TILE, TILE);
+      ctx.strokeStyle = pen.health < 30 ? '#8d6753' : '#d4aa6d'; ctx.lineWidth = 2;
+      if (!world.penCells(pen).some(other => other.x === cell.x - 1 && other.y === cell.y)) { ctx.beginPath(); ctx.moveTo(x + 1, y); ctx.lineTo(x + 1, y + TILE); ctx.stroke(); }
+      if (!world.penCells(pen).some(other => other.x === cell.x + 1 && other.y === cell.y)) { ctx.beginPath(); ctx.moveTo(x + TILE - 1, y); ctx.lineTo(x + TILE - 1, y + TILE); ctx.stroke(); }
+      if (!world.penCells(pen).some(other => other.x === cell.x && other.y === cell.y - 1)) { ctx.beginPath(); ctx.moveTo(x, y + 1); ctx.lineTo(x + TILE, y + 1); ctx.stroke(); }
+      if (!world.penCells(pen).some(other => other.x === cell.x && other.y === cell.y + 1)) { ctx.beginPath(); ctx.moveTo(x, y + TILE - 1); ctx.lineTo(x + TILE, y + TILE - 1); ctx.stroke(); }
+    }
+    ctx.fillStyle = '#e5c68e'; ctx.fillRect(pen.x * TILE + 8, pen.y * TILE + 15, 5, 3);
+  }
+  for (const site of world.village.penConstruction) {
+    const x = site.x * TILE, y = site.y * TILE;
+    ctx.strokeStyle = '#a17a53'; ctx.lineWidth = 2; ctx.strokeRect(x + 3, y + 3, TILE - 6, TILE - 6);
+    ctx.fillStyle = '#e7c78b'; ctx.fillRect(x + 4, y + 9, Math.max(2, 12 * site.progress / 20), 3);
+  }
   for (const house of world.village.houses) {
     const x = house.x * TILE, y = house.y * TILE;
     ctx.fillStyle = house.health < 40 ? '#695f58' : { thatch: '#dfbe81', wood: '#a67854', stone: '#b8b9ac' }[house.type];

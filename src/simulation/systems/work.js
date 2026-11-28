@@ -39,7 +39,7 @@ export const workSystem = {
   },
 
   hunt(person, prey) {
-    if (!prey || prey.health <= 0 || distance(person, prey) > ACTIONS.hunt.searchRadius || person.hunger >= ACTIONS.hunt.maximumHunterHunger) return false;
+    if (!prey || prey.health <= 0 || prey.enclosureId != null || prey.ledById != null || distance(person, prey) > ACTIONS.hunt.searchRadius || person.hunger >= ACTIONS.hunt.maximumHunterHunger) return false;
     person.hunger = clamp(person.hunger + ACTIONS.hunt.hungerCost, 0, LIFE.maximumHunger);
     if (this.rand() < (this.knows(person, 'tools') ? ACTIONS.hunt.chanceWithTools : ACTIONS.hunt.chanceWithoutTools)) {
       prey.health -= ACTIONS.hunt.damage;

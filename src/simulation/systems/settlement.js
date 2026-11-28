@@ -4,7 +4,7 @@ import { clamp, distance } from '../math.js';
 export const settlementSystem = {
   findHouseSite() {
     const center = this.village;
-    const sites = this.landCells().filter(cell => (cell.terrain === 'grass' || cell.terrain === 'forest') && distance(cell, center) > 0 && distance(cell, center) <= HOUSE.siteRadius && !this.village.houses.some(house => house.x === cell.x && house.y === cell.y) && !this.village.construction.some(site => site.x === cell.x && site.y === cell.y) && !cell.hazard);
+    const sites = this.landCells().filter(cell => (cell.terrain === 'grass' || cell.terrain === 'forest') && distance(cell, center) > 0 && distance(cell, center) <= HOUSE.siteRadius && !this.village.houses.some(house => house.x === cell.x && house.y === cell.y) && !this.village.construction.some(site => site.x === cell.x && site.y === cell.y) && !this.penAt(cell.x, cell.y) && !this.village.penConstruction.some(site => distance(site, cell) <= 1) && !this.village.fields.some(field => field.x === cell.x && field.y === cell.y) && !cell.hazard);
     sites.sort((a, b) => distance(a, center) - distance(b, center));
     return sites.length ? sites[Math.floor(this.rand() * Math.min(sites.length, 12))] : null;
   },
@@ -13,17 +13,23 @@ export const settlementSystem = {
 
   homeOf(person) { return this.village.houses.find(house => house.id === person.homeId) || null; },
 
-  assignHomes() {
+  shelterOf(person) { return this.homeOf(person) || this.village.houses.find(house => house.id === person.temporaryShelterId) || null; },
+
+  assignInitialHomes() {
     const occupancy = new Map(this.village.houses.map(house => [house.id, 0]));
     for (const person of this.people) {
-      if (this.homeOf(person)) occupancy.set(person.homeId, occupancy.get(person.homeId) + 1);
-      else person.homeId = null;
-    }
-    for (const person of this.people) {
-      if (person.homeId !== null) continue;
       const home = this.village.houses.filter(house => occupancy.get(house.id) < BUILDINGS[house.type].residents).sort((a, b) => distance(person, a) - distance(person, b))[0];
       if (home) { person.homeId = home.id; occupancy.set(home.id, occupancy.get(home.id) + 1); }
     }
+  },
+
+  assignHomes() {
+    for (const person of this.people) {
+      if (person.homeId != null && !this.homeOf(person)) { person.homeId = null; person.relocationCooldownUntil = 0; }
+      if (person.temporaryShelterId != null && !this.village.houses.some(house => house.id === person.temporaryShelterId)) person.temporaryShelterId = null;
+      if (person.longTask?.type === 'relocate' && !this.village.houses.some(house => house.id === person.longTask.targetId)) this.cancelLongTask(person, '目標房屋已倒塌');
+    }
+    this.village.reservations = this.village.reservations.filter(reservation => this.people.some(person => person.id === reservation.personId) && this.village.houses.some(house => house.id === reservation.houseId));
   },
 
   housingCapacity() { return this.village.houses.reduce((sum, house) => sum + BUILDINGS[house.type].residents, 0); },

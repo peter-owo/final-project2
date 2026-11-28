@@ -3,7 +3,7 @@ import { validateWorld } from './validate.js';
 import { KNOWLEDGE } from '../../rules/index.js';
 
 export const SAVE_FORMAT = 'island-chronicle-world';
-export const SAVE_VERSION = 2;
+export const SAVE_VERSION = 4;
 
 function upgradeV1(oldState) {
   const state = structuredClone(oldState);
@@ -22,6 +22,31 @@ function upgradeV1(oldState) {
   return state;
 }
 
+function upgradeV2(oldState) {
+  const state = structuredClone(oldState);
+  if (!state.village || !Array.isArray(state.people)) throw new Error('Invalid version 2 world save');
+  state.relationships = {};
+  state.households = [];
+  state.peopleArchive = [];
+  state.village.reservations = [];
+  for (const person of state.people) Object.assign(person, {
+    temporaryShelterId: null, householdId: null, motherId: null, fatherId: null, caregiverId: null,
+    partnerId: null, pregnancyFatherId: null, lastConceptionContactDay: -1,
+    socialNeed: 12, knownPeople: [], longTask: null, relocationCooldownUntil: 0, lastSocialContactDay: -1
+  });
+  return state;
+}
+
+function upgradeV3(oldState) {
+  const state = structuredClone(oldState);
+  state.village.enclosures = [];
+  state.village.penConstruction = [];
+  state.feedUsedThisMonth = 0;
+  for (const person of state.people) person.animalObservations = 0;
+  for (const animal of state.animals) Object.assign(animal, { enclosureId: null, ledById: null, ledToPenId: null, stress: 0, lastFedMonth: -1, motherId: null, fatherId: null, pregnancyFatherId: null });
+  return state;
+}
+
 export function saveWorld(world) {
   validateWorld(world);
   const state = Object.fromEntries(Object.keys(world).map(key => [key, key === 'extinct' ? [...world.extinct] : structuredClone(world[key])]));
@@ -29,8 +54,9 @@ export function saveWorld(world) {
 }
 
 export function loadWorld(snapshot) {
-  if (!snapshot || snapshot.format !== SAVE_FORMAT || ![1, SAVE_VERSION].includes(snapshot.version) || !snapshot.state || typeof snapshot.state !== 'object') throw new Error('Unsupported or invalid world save');
-  const state = snapshot.version === 1 ? upgradeV1(snapshot.state) : snapshot.state;
+  if (!snapshot || snapshot.format !== SAVE_FORMAT || ![1, 2, 3, SAVE_VERSION].includes(snapshot.version) || !snapshot.state || typeof snapshot.state !== 'object') throw new Error('Unsupported or invalid world save');
+  const socialState = snapshot.version === 1 ? upgradeV2(upgradeV1(snapshot.state)) : snapshot.version === 2 ? upgradeV2(snapshot.state) : snapshot.state;
+  const state = snapshot.version < 4 ? upgradeV3(socialState) : socialState;
   const world = new World(state.seed);
   for (const key of Object.keys(world)) {
     if (!Object.hasOwn(state, key)) throw new Error(`World save is missing ${key}`);

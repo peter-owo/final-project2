@@ -81,6 +81,8 @@ export const environmentSystem = {
       for (const p of this.people) if (distance(p, spot) <= radius) { const damage = EVENTS.meteor.humanDamage * (1 - distance(p, spot) / (radius + 1)); p.health -= damage; p.injury += damage * ANIMAL.preyWoundFraction; }
       for (const a of this.animals) if (distance(a, spot) <= radius) { const damage = EVENTS.meteor.animalDamage * (1 - distance(a, spot) / (radius + 1)); a.health -= damage; a.injury += damage * ANIMAL.preyWoundFraction; }
       for (const house of this.village.houses) if (distance(house, spot) <= radius) house.health -= EVENTS.meteor.houseDamage * (1 - distance(house, spot) / (radius + 1));
+      for (const pen of this.village.enclosures) if (distance(pen, spot) <= radius) pen.health -= EVENTS.meteor.houseDamage * (1 - distance(pen, spot) / (radius + 1));
+      this.updatePens();
     }
     this.log(`${EVENTS[type].name}發生在 (${spot.x}, ${spot.y})。附近生命與植被受到衝擊。`, 'disaster');
   }

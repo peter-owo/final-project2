@@ -10,6 +10,8 @@ import { workSystem } from './systems/work.js';
 import { chronicleSystem } from './systems/chronicle.js';
 import { knowledgeSystem } from './systems/knowledge.js';
 import { agricultureSystem } from './systems/agriculture.js';
+import { socialSystem } from './systems/social.js';
+import { husbandrySystem } from './systems/husbandry.js';
 
 export const WIDTH = WORLD.width;
 export const HEIGHT = WORLD.height;
@@ -27,7 +29,11 @@ export class World {
     this.forcedWeather = null;
     this.forcedMonths = 0;
     this.people = [];
+    this.relationships = {};
+    this.households = [];
+    this.peopleArchive = [];
     this.animals = [];
+    this.feedUsedThisMonth = 0;
     this.logs = [];
     this.history = [];
     this.monthlyRecords = [];
@@ -60,7 +66,7 @@ export class World {
   seedLife() {
     const center = this.randomLand(c => c.terrain === 'grass' && distance(c, { x: WIDTH / 2, y: HEIGHT / 2 }) < 8) || this.randomLand();
     center.settlement = 1;
-    this.village = { x: center.x, y: center.y, storage: [], houses: [], construction: [], fields: [], wood: VILLAGE.initialWood, stone: VILLAGE.initialStone, thatch: 12, seeds: VILLAGE.initialSeeds, farmPlots: 0, soil: 85 };
+    this.village = { x: center.x, y: center.y, storage: [], houses: [], construction: [], fields: [], reservations: [], enclosures: [], penConstruction: [], wood: VILLAGE.initialWood, stone: VILLAGE.initialStone, thatch: 12, seeds: VILLAGE.initialSeeds, farmPlots: 0, soil: 85 };
     for (let i = 0; i < VILLAGE.initialShelters; i++) {
       const site = this.findHouseSite();
       this.village.houses.push(this.makeHouse('thatch', site));
@@ -72,7 +78,8 @@ export class World {
       const spot = this.nearestLand(center.x + Math.floor(this.rand() * 7) - 3, center.y + Math.floor(this.rand() * 7) - 3);
       this.people.push(this.makePerson(spot.x, spot.y, (WORLD.initialHumanAgeYearsMin + Math.floor(this.rand() * WORLD.initialHumanAgeYearsRandom)) * WORLD.monthsPerYear, i % 2 ? 'f' : 'm'));
     }
-    this.assignHomes();
+    this.assignInitialHomes();
+    for (const person of this.people) person.knownPeople = this.people.filter(other => other.id !== person.id).map(other => other.id);
     for (const [species, config] of Object.entries(SPECIES)) {
       let anchor = this.randomLand(c => c.terrain === 'grass' || c.terrain === 'forest');
       for (let i = 0; i < config.initial; i++) {
@@ -88,11 +95,12 @@ export class World {
   get season() { return ['春', '夏', '秋', '冬'][Math.floor((this.month % WORLD.monthsPerYear) / (WORLD.monthsPerYear / 4))]; }
 
   stepDay() {
-    if (this.phase === 'day') { this.advanceDay(); this.phase = 'night'; }
+    if (this.phase === 'day') { this.advanceDay(); this.advanceSocialDay(); this.phase = 'night'; }
     else {
       this.advanceNight(); this.day++;
       this.phase = 'day';
       this.finishConstruction();
+      this.finishPenConstruction();
       if (this.day >= DAY.daysPerMonth) { this.day = 0; this.advanceMonth(); }
     }
     return this;
@@ -119,6 +127,7 @@ export class World {
     if (this.weather === 'storm' && this.rand() < CLIMATE.lightningChanceDuringStorm) this.lightningFire();
     this.updateCrops();
     this.updateHouses();
+    this.updatePens();
     this.updateStorage();
     this.updateAnimals();
     this.farmWorkersThisMonth = 0;
@@ -136,6 +145,7 @@ export class World {
     if (this.weather === 'storm' && this.rand() < CLIMATE.naturalFloodChanceDuringStorm) this.trigger('flood', this.randomLand(c => c.terrain === 'sand'));
     if (this.month % WORLD.historyInterval === 0) this.record();
     this.recordMonth();
+    this.feedUsedThisMonth = 0;
     for (const person of this.people) person.outsideNights = 0;
     if (!this.people.length && !this.logs.some(l => l.type === 'collapse')) this.log('人類聚落消失。可以重置世界，或繼續觀察島上的生態。', 'collapse');
     return this;
@@ -143,7 +153,7 @@ export class World {
 }
 
 // The current model shares one state object; each system owns its methods and update phase.
-for (const system of [geographySystem, storageSystem, settlementSystem, environmentSystem, peopleSystem, ecologySystem, workSystem, knowledgeSystem, agricultureSystem, chronicleSystem]) {
+for (const system of [geographySystem, storageSystem, settlementSystem, environmentSystem, peopleSystem, ecologySystem, workSystem, knowledgeSystem, agricultureSystem, socialSystem, husbandrySystem, chronicleSystem]) {
   for (const [name, descriptor] of Object.entries(Object.getOwnPropertyDescriptors(system))) {
     if (Object.hasOwn(World.prototype, name)) throw new Error(`Duplicate world method: ${name}`);
     Object.defineProperty(World.prototype, name, descriptor);

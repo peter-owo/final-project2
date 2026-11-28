@@ -5,3 +5,5 @@ export { ACTIONS } from './actions.js';
 export { FOOD, STORAGE, HOUSE } from './food.js';
 export { BUILDINGS, DAY } from './buildings.js';
 export { KNOWLEDGE, COGNITION, CROPS } from './knowledge.js';
+export { SOCIAL } from './social.js';
+export { HUSBANDRY } from './husbandry.js';

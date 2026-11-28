@@ -30,6 +30,10 @@ function updateStats() {
   $('wildFood').textContent = `${summary.berries} / ${summary.fertility}%`;
   $('farmPlots').textContent = `${summary.farmPlots} / ${summary.soil}`;
   $('treeCount').textContent = summary.trees;
+  $('households').textContent = `${summary.households} / ${summary.couples}`;
+  $('pregnancies').textContent = `${summary.pregnancies} / ${summary.availableBeds}`;
+  $('enclosures').textContent = `${summary.enclosures} / ${summary.captiveAnimals}`;
+  $('feedUsed').textContent = `${summary.feedUsed} 份穀物`;
   $('era').textContent = Object.entries(summary.technology).filter(([, known]) => known).map(([kind]) => KNOWLEDGE[kind].name).join('・') || '尚無技術傳承';
   $('humanCount').textContent = summary.people;
   for (const key of Object.keys(SPECIES)) $(`${key}Count`).textContent = summary.animals[key];
@@ -82,6 +86,10 @@ function updateDetails() {
     add('當地行動', localPeople.map(person => person.task).slice(0, 3).join('、'));
     const person = localPeople[0];
     add('觀察中的村民', `#${person.id} · ${Math.floor(person.age / WORLD.monthsPerYear)} 歲`);
+    add('住家 / 家戶', `${person.homeId ?? '無'} / ${person.householdId ?? '無'}`);
+    add('伴侶 / 父母', `${person.partnerId ?? '無'} / ${person.motherId ?? '無'}、${person.fatherId ?? '無'}`);
+    if (person.longTask) add('持續任務', `${person.longTask.type} · ${person.longTask.status}`);
+    add('社交接觸', `${person.knownPeople.length} 人 · 需求 ${Math.round(person.socialNeed)}`);
     add('目前決策', person.decision?.chosen || person.task);
     if (person.decision?.reason) add('決策原因', person.decision.reason);
     if (person.plan) add('長期計畫', `${KNOWLEDGE[person.plan.kind]?.name || person.plan.kind} · ${person.plan.progress}/${KNOWLEDGE[person.plan.kind]?.duration || '?'} 月 · ${person.plan.status}`);
@@ -92,10 +100,16 @@ function updateDetails() {
   add('動物', animals.join(' · ') || '無');
   const house = world.village.houses.find(item => item.x === cell.x && item.y === cell.y);
   if (house) add('房子', `${BUILDINGS[house.type].name} · 生命 ${Math.round(house.health)} · 住戶 ${world.people.filter(person => person.homeId === house.id).length}/${BUILDINGS[house.type].residents} · 倉庫 ${BUILDINGS[house.type].storage}`);
+  if (house) add('預約床位', world.reservedBeds(house.id));
+  const pen = world.penAt(cell.x, cell.y);
+  if (pen) add('木柵圈', `#${pen.id} · 耐久 ${Math.round(pen.health)} · ${world.penOccupancy(pen)}/3 隻`);
+  const penSite = world.village.penConstruction.find(site => site.x === cell.x && site.y === cell.y);
+  if (penSite) add('木柵圈施工', `${penSite.progress}/20 工日`);
   const construction = world.village.construction.find(site => site.x === cell.x && site.y === cell.y);
   if (construction) add('施工', `${BUILDINGS[construction.type].name} · ${construction.progress}/${BUILDINGS[construction.type].work} 工日`);
   const localAnimals = world.animals.filter(animal => animal.x === cell.x && animal.y === cell.y);
   if (localAnimals.length) add('動物平均生命 / 飢餓', `${Math.round(localAnimals.reduce((sum, animal) => sum + animal.health, 0) / localAnimals.length)} / ${Math.round(localAnimals.reduce((sum, animal) => sum + animal.hunger, 0) / localAnimals.length)}`);
+  if (localAnimals.length) add('觀察中的動物', localAnimals.slice(0, 3).map(animal => `#${animal.id} ${SPECIES[animal.species].name} · 飢餓${Math.round(animal.hunger)} · 壓力${Math.round(animal.stress)} · ${animal.enclosureId ? `圈養於 #${animal.enclosureId}` : '野生'}`).join('、'));
   if (cell.hazard) add('環境', { fire: '野火', flood: '淹水', crater: '隕石坑' }[cell.hazard]);
   if (cell.settlement) add('地標', '人類聚落');
 }

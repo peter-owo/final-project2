@@ -24,8 +24,23 @@ for (const seed of seeds) {
     teachingEvents: ordered.filter(event => event.learnerId != null).length,
     experimentFailures: ordered.filter(event => event.outcome === 'failure').length,
     survivingKnowledgeHolders: world.people.filter(person => world.knows(person, 'farming')).length,
+    households: world.households.length,
+    couples: world.people.filter(person => person.partnerId != null).length / 2,
+    births: world.births,
+    identifiedParentChildren: world.people.filter(person => person.motherId != null && person.fatherId != null).length,
+    firstPartnerMonth: first(event => event.action === 'partner'),
+    firstRelocationMonth: first(event => event.action === 'relocate-complete'),
+    firstPregnancyMonth: first(event => event.action === 'pregnancy'),
+    firstPenMonth: first(event => event.action === 'pen-complete'),
+    firstCaptureMonth: first(event => event.action === 'capture'),
+    firstEnclosureMonth: first(event => event.action === 'enclosed'),
+    firstCaptiveBirthMonth: first(event => event.action === 'captive-birth'),
+    captureFailures: ordered.filter(event => event.action === 'capture-fail').length,
+    enclosures: world.village.enclosures.length,
+    captiveAnimals: world.animals.filter(animal => animal.enclosureId != null).length,
+    totalFeedUsed: Number(world.monthlyRecords.reduce((sum, record) => sum + (record.feedUsed || 0), 0).toFixed(2)),
     elapsedMs: Math.round(performance.now() - start)
   });
 }
 const count = key => runs.filter(run => run[key] != null).length;
-process.stdout.write(`${JSON.stringify({ runs, aggregate: { seeds: runs.length, farmingDiscoveryRate: count('discoveredFarmingMonth') / runs.length, farmAdoptionRate: count('firstFarmMonth') / runs.length, harvestRate: count('firstHarvestMonth') / runs.length, extinctions: runs.filter(run => run.finalPopulation === 0).length }, heapMB: Number((process.memoryUsage().heapUsed / 1048576).toFixed(1)) }, null, 2)}\n`);
+process.stdout.write(`${JSON.stringify({ runs, aggregate: { seeds: runs.length, farmingDiscoveryRate: count('discoveredFarmingMonth') / runs.length, farmAdoptionRate: count('firstFarmMonth') / runs.length, harvestRate: count('firstHarvestMonth') / runs.length, partnerFormationRate: count('firstPartnerMonth') / runs.length, enclosureRate: count('firstEnclosureMonth') / runs.length, captiveBirthRate: count('firstCaptiveBirthMonth') / runs.length, extinctions: runs.filter(run => run.finalPopulation === 0).length }, heapMB: Number((process.memoryUsage().heapUsed / 1048576).toFixed(1)) }, null, 2)}\n`);

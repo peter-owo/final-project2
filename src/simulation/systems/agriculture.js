@@ -39,7 +39,7 @@ export const agricultureSystem = {
   openFarmPlot(person) {
     if (!this.knows(person, 'farming') || person.hunger >= ACTIONS.openFarmPlot.maximumWorkerHunger || distance(person, this.village) > ACTIONS.openFarmPlot.workRadius) return false;
     if (this.village.fields.length * CROPS.peopleSupportedPerField >= this.people.length || this.village.wood < CROPS.plotWoodCost || this.village.seeds < CROPS.plotSeedCost) return false;
-    const sites = this.landCells().filter(cell => cell.terrain === 'grass' && !cell.hazard && !cell.tree && !this.village.fields.some(field => field.x === cell.x && field.y === cell.y) && distance(cell, this.village) <= CROPS.plotRadius);
+    const sites = this.landCells().filter(cell => cell.terrain === 'grass' && !cell.hazard && !cell.tree && !cell.settlement && !this.village.fields.some(field => field.x === cell.x && field.y === cell.y) && !this.penAt(cell.x, cell.y) && !this.village.penConstruction.some(site => distance(site, cell) <= 1) && !this.village.houses.some(house => house.x === cell.x && house.y === cell.y) && !this.village.construction.some(site => site.x === cell.x && site.y === cell.y) && distance(cell, this.village) <= CROPS.plotRadius);
     sites.sort((a, b) => b.fertility * b.moisture - a.fertility * a.moisture);
     const cell = sites[0];
     if (!cell) return false;

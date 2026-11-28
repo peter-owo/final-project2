@@ -26,7 +26,7 @@ export const storageSystem = {
   },
 
   eatStoredFood(person) {
-    const house = this.homeOf(person);
+    const house = this.shelterOf(person);
     if (!house || distance(person, house) > ACTIONS.eatStoredFood.houseReach || this.totalFood() <= 0) return 0;
     let remaining = STORAGE.maximumUnitsPerMeal;
     let nourishment = 0;

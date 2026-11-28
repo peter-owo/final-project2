@@ -1,0 +1,21 @@
+export const SOCIAL = {
+  contactRadius: 1,
+  contactCooldownDays: 5,
+  dailyNeedGain: 0.65,
+  seekNeed: 24,
+  meetingTravel: 2,
+  taskDays: 45,
+  contactNeedRelief: 18,
+  familiarityPerContact: 8,
+  trustPerContact: 4,
+  partnerFamiliarity: 16,
+  partnerTrust: 8,
+  partnerChancePerContact: 0.18,
+  contactValidDays: 30,
+  relocationCooldownDays: 45,
+  relocationBenefitRequired: 0.14,
+  childWorkAgeMonths: 180,
+  childCareAgeMonths: 144,
+  independentAgeMonths: 216,
+  childOutdoorDamage: 2
+};

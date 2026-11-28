@@ -1,4 +1,4 @@
-import { WORLD, BUILDINGS, FOOD, DAY, KNOWLEDGE } from '../../rules/index.js';
+import { WORLD, BUILDINGS, FOOD, DAY, KNOWLEDGE, HUSBANDRY } from '../../rules/index.js';
 
 const finite = value => typeof value === 'number' && Number.isFinite(value);
 const nonnegative = value => finite(value) && value >= 0;
@@ -23,8 +23,12 @@ export function validateWorld(world) {
     if (!person.knowledge || typeof person.knowledge !== 'object' || !person.traits || !finite(person.traits.curiosity) || !finite(person.traits.patience)) errors.push(`invalid cognition for ${person.id}`);
     else for (const [kind, record] of Object.entries(person.knowledge)) if (!KNOWLEDGE[kind] || !['observed', 'hypothesized', 'experimenting', 'learned'].includes(record.status) || !nonnegative(record.evidence)) errors.push(`invalid knowledge for ${person.id}`);
     if (person.plan && (!KNOWLEDGE[person.plan.kind] || !Number.isInteger(person.plan.progress) || person.plan.progress < 0 || person.plan.progress >= KNOWLEDGE[person.plan.kind].duration || !['active', 'paused'].includes(person.plan.status) || (validMap && !world.isLand(person.plan.x, person.plan.y)))) errors.push(`invalid plan for ${person.id}`);
+    if (!nonnegative(person.socialNeed) || person.socialNeed > 100 || !Array.isArray(person.knownPeople) || !nonnegative(person.animalObservations)) errors.push(`invalid social state for ${person.id}`);
+    if (person.partnerId != null && (person.partnerId === person.id || !world.people.some(partner => partner.id === person.partnerId && partner.partnerId === person.id))) errors.push(`invalid partner for ${person.id}`);
+    if (person.longTask && (!['meet', 'relocate', 'leadAnimal', 'approachAnimal'].includes(person.longTask.type) || !Number.isInteger(person.longTask.id) || !['active', 'paused'].includes(person.longTask.status) || (validMap && !world.isLand(person.longTask.x, person.longTask.y)))) errors.push(`invalid long task for ${person.id}`);
+    if (person.motherId === person.id || person.fatherId === person.id) errors.push(`self parent for ${person.id}`);
   }
-  if (!world.village || !Array.isArray(world.village.houses) || !Array.isArray(world.village.storage) || !Array.isArray(world.village.construction) || !Array.isArray(world.village.fields)) errors.push('invalid settlement');
+  if (!world.village || !Array.isArray(world.village.houses) || !Array.isArray(world.village.storage) || !Array.isArray(world.village.construction) || !Array.isArray(world.village.fields) || !Array.isArray(world.village.reservations) || !Array.isArray(world.village.enclosures) || !Array.isArray(world.village.penConstruction) || !nonnegative(world.feedUsedThisMonth)) errors.push('invalid settlement');
   else {
     for (const house of world.village.houses) {
       if (!BUILDINGS[house.type] || !finite(house.health) || (validMap && !world.isLand(house.x, house.y)) || ids.has(house.id)) errors.push(`invalid house ${house.id}`);
@@ -33,6 +37,22 @@ export function validateWorld(world) {
     for (const site of world.village.construction) {
       if (!BUILDINGS[site.type] || !nonnegative(site.progress) || ids.has(site.id)) errors.push(`invalid construction ${site.id}`);
       ids.add(site.id);
+    }
+    for (const site of world.village.penConstruction) {
+      if (!Number.isInteger(site.id) || ids.has(site.id) || !nonnegative(site.progress) || (validMap && !world.isLand(site.x, site.y))) errors.push(`invalid pen construction ${site.id}`);
+      ids.add(site.id);
+    }
+    for (const pen of world.village.enclosures) {
+      if (!Number.isInteger(pen.id) || ids.has(pen.id) || !finite(pen.health) || pen.health <= 0 || (validMap && !world.isLand(pen.x, pen.y))) errors.push(`invalid enclosure ${pen.id}`);
+      ids.add(pen.id);
+      const footprint = world.penCells(pen);
+      if (!footprint.length || footprint.length !== new Set(footprint.map(cell => `${cell.x},${cell.y}`)).size || footprint.some(cell => cell.terrain === 'water' || Math.abs(cell.x - pen.x) > 1 || Math.abs(cell.y - pen.y) > 1)) errors.push(`invalid enclosure footprint ${pen.id}`);
+      if (world.penOccupancy(pen) > HUSBANDRY.pen.capacity) errors.push(`overfull enclosure ${pen.id}`);
+    }
+    for (const animal of world.animals) {
+      if (!nonnegative(animal.stress) || animal.stress > 100 || !Number.isInteger(animal.lastFedMonth)) errors.push(`invalid husbandry state for ${animal.id}`);
+      if (animal.enclosureId != null && (!world.village.enclosures.some(pen => pen.id === animal.enclosureId && world.penCells(pen).some(cell => cell.x === animal.x && cell.y === animal.y)) || animal.ledById != null)) errors.push(`invalid enclosure assignment for ${animal.id}`);
+      if (animal.ledById != null && (!world.people.some(person => person.id === animal.ledById && person.longTask?.type === 'leadAnimal' && person.longTask.targetId === animal.id && person.longTask.penId === animal.ledToPenId) || !world.village.enclosures.some(pen => pen.id === animal.ledToPenId))) errors.push(`invalid leading for ${animal.id}`);
     }
     for (const field of world.village.fields) {
       if (!Number.isInteger(field.id) || ids.has(field.id) || !['fallow', 'growing', 'ripe'].includes(field.phase) || !nonnegative(field.soil) || field.soil > 100 || !nonnegative(field.growth) || !nonnegative(field.age) || !nonnegative(field.viability) || field.viability > 1 || (validMap && !world.isLand(field.x, field.y))) errors.push(`invalid field ${field.id}`);
@@ -44,7 +64,44 @@ export function validateWorld(world) {
     if (world.totalFood() > world.storageCapacity() + 0.00001) errors.push('food exceeds storage capacity');
     const homeIds = new Set(world.village.houses.map(house => house.id));
     for (const person of world.people) if (person.homeId != null && !homeIds.has(person.homeId)) errors.push(`missing home for ${person.id}`);
-    for (const house of world.village.houses) if (world.people.filter(person => person.homeId === house.id).length > BUILDINGS[house.type].residents) errors.push(`overfull house ${house.id}`);
+    for (const house of world.village.houses) if (world.people.filter(person => person.homeId === house.id).length + world.village.reservations.filter(item => item.houseId === house.id).length > BUILDINGS[house.type].residents) errors.push(`overfull or overreserved house ${house.id}`);
+    const reservedPeople = new Set();
+    for (const reservation of world.village.reservations) {
+      const person = world.people.find(item => item.id === reservation.personId);
+      if (!person || !homeIds.has(reservation.houseId) || reservedPeople.has(reservation.personId) || person.longTask?.type !== 'relocate' || person.longTask.targetId !== reservation.houseId) errors.push('invalid bed reservation');
+      reservedPeople.add(reservation.personId);
+    }
+  }
+  if (!world.relationships || typeof world.relationships !== 'object' || !Array.isArray(world.households) || !Array.isArray(world.peopleArchive)) errors.push('invalid social registry');
+  else {
+    const live = new Map(world.people.map(person => [person.id, person]));
+    const membership = new Set();
+    for (const household of world.households) {
+      if (!Number.isInteger(household.id) || !Array.isArray(household.memberIds) || ids.has(household.id)) errors.push(`invalid household ${household.id}`);
+      ids.add(household.id);
+      for (const memberId of household.memberIds) {
+        if (!live.has(memberId) || membership.has(memberId) || live.get(memberId).householdId !== household.id) errors.push(`invalid household member ${memberId}`);
+        membership.add(memberId);
+      }
+    }
+    for (const person of world.people) if (person.householdId != null && !membership.has(person.id)) errors.push(`missing household for ${person.id}`);
+    for (const person of world.people) if (person.longTask) {
+      if (ids.has(person.longTask.id)) errors.push(`duplicate task ${person.longTask.id}`);
+      ids.add(person.longTask.id);
+    }
+    const peopleById = new Map([...world.people, ...world.peopleArchive].map(person => [person.id, person]));
+    for (const person of world.people) {
+      const visited = new Set();
+      const stack = [person.motherId, person.fatherId].filter(id => id != null);
+      while (stack.length) {
+        const parentId = stack.pop();
+        if (parentId === person.id) { errors.push(`parent cycle for ${person.id}`); break; }
+        if (visited.has(parentId)) continue;
+        visited.add(parentId);
+        const parent = peopleById.get(parentId);
+        if (parent) stack.push(...[parent.motherId, parent.fatherId].filter(id => id != null));
+      }
+    }
   }
   if (errors.length) throw new Error(`World validation failed: ${errors.slice(0, 5).join('; ')}`);
   return true;
