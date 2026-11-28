@@ -27,8 +27,4 @@ export const VILLAGE = {
   initialStone: 0,
   initialSeeds: 6,
   initialShelters: 3,
-  initialFarmPlots: 2,
-  peoplePerFarmPlot: 8,
-  farmPlotWoodCost: 8,
-  farmPlotSeedCost: 2
 };

@@ -1,6 +1,6 @@
 import { World, SPECIES } from '../simulation/World.js';
 import { renderWorld, renderChart, tileFromPointer } from './render.js';
-import { WORLD, TERRAIN, EVENTS, BUILDINGS } from '../../rules/index.js';
+import { WORLD, TERRAIN, EVENTS, BUILDINGS, KNOWLEDGE } from '../../rules/index.js';
 import { saveWorld, loadWorld } from '../simulation/persistence.js';
 
 const $ = id => document.getElementById(id);
@@ -30,7 +30,7 @@ function updateStats() {
   $('wildFood').textContent = `${summary.berries} / ${summary.fertility}%`;
   $('farmPlots').textContent = `${summary.farmPlots} / ${summary.soil}`;
   $('treeCount').textContent = summary.trees;
-  $('era').textContent = summary.technology.farming ? '農耕聚落' : summary.technology.tools ? '石器時代' : summary.technology.fire ? '火種時代' : '原始聚落';
+  $('era').textContent = Object.entries(summary.technology).filter(([, known]) => known).map(([kind]) => KNOWLEDGE[kind].name).join('・') || '尚無技術傳承';
   $('humanCount').textContent = summary.people;
   for (const key of Object.keys(SPECIES)) $(`${key}Count`).textContent = summary.animals[key];
   $('dinosaurRow').hidden = !summary.animals.dinosaur && !world.history.some(h => h.dinosaur > 0);
@@ -80,6 +80,14 @@ function updateDetails() {
     add('當地平均生命', Math.round(localPeople.reduce((sum, person) => sum + person.health, 0) / localPeople.length));
     add('當地平均飢餓', Math.round(localPeople.reduce((sum, person) => sum + person.hunger, 0) / localPeople.length));
     add('當地行動', localPeople.map(person => person.task).slice(0, 3).join('、'));
+    const person = localPeople[0];
+    add('觀察中的村民', `#${person.id} · ${Math.floor(person.age / WORLD.monthsPerYear)} 歲`);
+    add('目前決策', person.decision?.chosen || person.task);
+    if (person.decision?.reason) add('決策原因', person.decision.reason);
+    if (person.plan) add('長期計畫', `${KNOWLEDGE[person.plan.kind]?.name || person.plan.kind} · ${person.plan.progress}/${KNOWLEDGE[person.plan.kind]?.duration || '?'} 月 · ${person.plan.status}`);
+    const knowledge = Object.entries(person.knowledge || {}).map(([kind, record]) => `${KNOWLEDGE[kind]?.name || kind}：${record.status}${record.status === 'learned' ? '' : ` (${record.evidence})`}`);
+    add('個人知識', knowledge.join('、') || '尚無紀錄');
+    if (person.decision?.candidates?.length) add('研究候選', person.decision.candidates.map(option => `${KNOWLEDGE[option.kind].name} ${option.utility}`).join('、'));
   }
   add('動物', animals.join(' · ') || '無');
   const house = world.village.houses.find(item => item.x === cell.x && item.y === cell.y);

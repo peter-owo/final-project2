@@ -1,0 +1,86 @@
+import { ACTIONS, CROPS, LIFE, TERRAIN, WEATHER } from '../../../rules/index.js';
+import { clamp, distance } from '../math.js';
+
+export const agricultureSystem = {
+  updateCrops() {
+    for (const field of this.village.fields) {
+      const cell = this.getCell(field.x, field.y);
+      if (!cell || cell.hazard === 'fire' || cell.hazard === 'flood') {
+        if (field.phase !== 'fallow') this.log(`(${field.x}, ${field.y}) 的作物因災害損失。`, 'loss');
+        field.phase = 'fallow'; field.age = 0; field.care = 0;
+        continue;
+      }
+      if (field.phase === 'fallow') { field.soil = Math.min(100, field.soil + CROPS.fallowSoilRecovery); continue; }
+      if (field.phase === 'ripe') {
+        field.ripeAge = (field.ripeAge || 0) + 1;
+        if (field.ripeAge >= CROPS.ripeMonths) { field.phase = 'fallow'; field.age = 0; this.log(`(${field.x}, ${field.y}) 的作物未及時收割而損失。`, 'loss'); }
+        continue;
+      }
+      if (field.phase !== 'growing') continue;
+      field.age++;
+      const water = clamp(cell.moisture / 60, 0, 1);
+      field.viability = clamp(field.viability + (cell.moisture < CROPS.minimumMoisture ? -0.3 : 0.02) + field.care * CROPS.careBonus, 0, 1);
+      field.growth += CROPS.monthlyGrowth * WEATHER[this.weather].plant * water * (field.soil / 100);
+      field.care = 0;
+      if (field.viability <= 0) {
+        field.phase = 'fallow'; field.age = 0;
+        this.log(`(${field.x}, ${field.y}) 的作物枯死，播下的種子沒有收成。`, 'loss');
+      } else if (field.age >= CROPS.growthMonths) { field.phase = 'ripe'; field.ripeAge = 0; }
+    }
+  },
+
+  shouldExpandFarm() {
+    if (this.village.fields.length * CROPS.peopleSupportedPerField >= this.people.length) return false;
+    const wildPrey = this.population('deer') + this.population('boar');
+    const nutritionPerPerson = this.storedNutrition() / Math.max(1, this.people.length);
+    return wildPrey < this.people.length * CROPS.minimumWildPreyPerPerson || nutritionPerPerson < CROPS.minimumStoredNutritionPerPerson;
+  },
+
+  openFarmPlot(person) {
+    if (!this.knows(person, 'farming') || person.hunger >= ACTIONS.openFarmPlot.maximumWorkerHunger || distance(person, this.village) > ACTIONS.openFarmPlot.workRadius) return false;
+    if (this.village.fields.length * CROPS.peopleSupportedPerField >= this.people.length || this.village.wood < CROPS.plotWoodCost || this.village.seeds < CROPS.plotSeedCost) return false;
+    const sites = this.landCells().filter(cell => cell.terrain === 'grass' && !cell.hazard && !cell.tree && !this.village.fields.some(field => field.x === cell.x && field.y === cell.y) && distance(cell, this.village) <= CROPS.plotRadius);
+    sites.sort((a, b) => b.fertility * b.moisture - a.fertility * a.moisture);
+    const cell = sites[0];
+    if (!cell) return false;
+    this.village.wood -= CROPS.plotWoodCost;
+    this.village.seeds -= CROPS.plotSeedCost;
+    this.village.fields.push({ id: ++this.id, x: cell.x, y: cell.y, phase: 'growing', age: 0, growth: 0, viability: 1, care: 0, soil: Math.round(cell.fertility * 100), managerId: person.id });
+    this.village.farmPlots = this.village.fields.length;
+    person.hunger = clamp(person.hunger + ACTIONS.openFarmPlot.hungerCost, 0, LIFE.maximumHunger);
+    person.task = '開田與播種';
+    this.log(`${person.id} 號村民在 (${cell.x}, ${cell.y}) 開闢農田並播種。`, 'normal', { actorId: person.id, x: cell.x, y: cell.y, action: 'open-farm' });
+    return true;
+  },
+
+  farm(person) {
+    if (!this.knows(person, 'farming') || this.farmWorkersThisMonth >= this.village.fields.length || distance(person, this.village) > ACTIONS.farm.workRadius || person.hunger >= ACTIONS.farm.maximumWorkerHunger) return false;
+    const candidates = this.village.fields.filter(field => field.lastWorkedMonth !== this.month).sort((a, b) => (a.phase === 'ripe' ? -2 : a.phase === 'fallow' ? -1 : 0) - (b.phase === 'ripe' ? -2 : b.phase === 'fallow' ? -1 : 0));
+    const field = candidates[0];
+    if (!field) return false;
+    if (field.phase === 'fallow') {
+      if (this.village.seeds < CROPS.seedCost) return false;
+      this.village.seeds -= CROPS.seedCost;
+      field.phase = 'growing'; field.age = 0; field.growth = 0; field.viability = 1; field.care = 0; field.ripeAge = 0;
+      person.task = '播種';
+    } else if (field.phase === 'ripe') {
+      const cell = this.getCell(field.x, field.y);
+      const harvest = Math.max(0, CROPS.maximumYield * field.viability * clamp(field.growth / CROPS.growthMonths, 0, 1.2) * (field.soil / 100) * clamp(cell.fertility / TERRAIN[cell.terrain].fertility, 0.2, 1.2));
+      if (harvest >= CROPS.minimumHarvest) {
+        this.storeFood('grain', harvest);
+        this.village.seeds += CROPS.seedReturn;
+        this.log(`${person.id} 號村民從 (${field.x}, ${field.y}) 收成 ${harvest.toFixed(1)} 單位穀物。`, 'food', { actorId: person.id, x: field.x, y: field.y, amount: harvest, action: 'harvest' });
+      }
+      field.soil = Math.max(0, field.soil - CROPS.soilUseAtHarvest);
+      field.phase = 'fallow'; field.age = 0; field.growth = 0; field.care = 0;
+      person.task = '收割';
+    } else {
+      field.care = 1;
+      person.task = '照護作物';
+    }
+    field.lastWorkedMonth = this.month;
+    this.farmWorkersThisMonth++;
+    person.hunger = clamp(person.hunger + ACTIONS.farm.hungerCost, 0, LIFE.maximumHunger);
+    return true;
+  }
+};

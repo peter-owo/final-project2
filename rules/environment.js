@@ -14,6 +14,7 @@ export const CLIMATE = {
   initialMoistureRandom: 35,
   plantMoistureBase: 0.35,
   naturalFloodChanceDuringStorm: 0.05,
+  lightningChanceDuringStorm: 0.25,
   coldHealthDamage: 2,
   heatHealthDamage: 1.5,
   safeTemperatureMin: 8,

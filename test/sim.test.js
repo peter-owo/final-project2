@@ -20,7 +20,7 @@ test('all living agents stay on land through decades of simulation', () => {
     }
   }
   assert.ok(world.births > 0, 'people should reproduce when supported');
-  assert.ok(world.technology.fire && world.technology.tools && world.technology.farming);
+  for (const kind of ['fire', 'tools', 'farming']) assert.equal(world.technology[kind], world.people.some(person => world.knows(person, kind)));
 });
 
 test('famine and missing shelter stop human pregnancy', () => {

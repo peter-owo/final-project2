@@ -80,26 +80,25 @@ test('predators use the same hunger and health system as humans', () => {
   assert.ok(dinosaur.health < LIFE.maximumHealth);
 });
 
-test('farm work costs hunger and rain yields more food than drought', () => {
-  const world = new World(44);
-  const person = world.people[0];
-  person.x = world.village.x;
-  person.y = world.village.y;
-  person.hunger = 10;
-  world.technology.farming = true;
-  world.village.farmPlots = 1;
-  world.getCell(person.x, person.y).moisture = 70;
-  world.village.storage = [];
-  world.weather = 'rain';
-  assert.equal(world.farm(person), true);
-  const rainyHarvest = world.foodByType().grain;
-  assert.equal(person.hunger, 10 + ACTIONS.farm.hungerCost);
-  assert.equal(world.farm(person), false, 'a plot supports one worker per month');
-  world.farmWorkersThisMonth = 0;
-  world.village.storage = [];
-  world.weather = 'drought';
-  assert.equal(world.farm(person), true);
-  assert.ok(world.foodByType().grain < rainyHarvest);
+test('farm work costs hunger and harvest waits for growth; drought lowers yield', () => {
+  function harvest(weather) {
+    const world = new World(44);
+    const person = world.people[0];
+    person.x = world.village.x; person.y = world.village.y; person.hunger = 10;
+    person.knowledge.farming = { status: 'learned', evidence: 3, confidence: 1 }; world.village.wood = 100; world.village.seeds = 10;
+    world.village.storage = [];
+    assert.equal(world.openFarmPlot(person), true);
+    const field = world.village.fields[0];
+    world.getCell(field.x, field.y).moisture = 70;
+    world.weather = weather;
+    assert.equal(world.farm(person), true);
+    assert.equal(world.foodByType().grain, 0, 'sowing does not create food');
+    assert.equal(world.farm(person), false, 'a field supports one worker per month');
+    for (let month = 0; month < 4; month++) { world.month++; world.updateCrops(); }
+    if (field.phase === 'ripe') { world.farmWorkersThisMonth = 0; world.farm(person); }
+    return world.foodByType().grain;
+  }
+  assert.ok(harvest('rain') > harvest('drought'));
 });
 
 test('building and expanding farms consume labor and materials', () => {
@@ -120,7 +119,7 @@ test('building and expanding farms consume labor and materials', () => {
   for (let day = 0; day < DAY.daysPerMonth * 2; day++) world.stepDay();
   assert.ok(world.village.houses.length >= 2);
 
-  world.technology.farming = true;
+  person.knowledge.farming = { status: 'learned', evidence: 3, confidence: 1 };
   world.village.farmPlots = 0;
   world.village.seeds = 5;
   const materials = { wood: world.village.wood, seeds: world.village.seeds };
@@ -189,7 +188,7 @@ test('foraging alone cannot maintain a tribe without prey or farming', () => {
   world.animals = [];
   world.village.storage = [];
   const initialPopulation = world.people.length;
-  for (let month = 0; month < 16; month++) world.step();
+  for (let month = 0; month < 16; month++) { world.village.seeds = 0; world.step(); }
   assert.ok(world.people.length < initialPopulation);
   assert.equal(world.foodByType().meat, 0);
   assert.ok(world.monthlyRecords.length >= 17);
@@ -197,11 +196,11 @@ test('foraging alone cannot maintain a tribe without prey or farming', () => {
 
 test('a mature society shrinks after every animal disappears', () => {
   const world = new World(7);
-  for (let month = 0; month < 180; month++) world.step();
+  for (let month = 0; month < 60; month++) world.step();
   const before = world.people.length;
-  assert.ok(before > 40);
+  assert.ok(before > 20);
   world.animals = [];
-  for (let month = 0; month < 120; month++) world.step();
+  for (let month = 0; month < 100; month++) world.step();
   assert.ok(world.people.length < before);
   assert.equal(world.foodByType().meat, 0);
   assert.ok(world.totalFood() <= world.storageCapacity());

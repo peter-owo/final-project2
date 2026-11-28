@@ -1,4 +1,4 @@
-import { VILLAGE, LIFE, HUMAN, ACTIONS, TECHNOLOGY, HOUSE, BUILDINGS } from '../../../rules/index.js';
+import { LIFE, HUMAN, HOUSE, BUILDINGS } from '../../../rules/index.js';
 import { clamp, distance } from '../math.js';
 
 export const settlementSystem = {
@@ -55,16 +55,7 @@ export const settlementSystem = {
   },
 
   updateVillage() {
-    if (!this.technology.fire && this.village.wood >= TECHNOLOGY.fire.woodNeeded && this.month >= TECHNOLOGY.fire.earliestMonth) {
-      this.technology.fire = true; this.village.wood -= TECHNOLOGY.fire.woodCost; this.log('村民學會保存火種，寒冷時存活率提高。', 'discovery');
-    }
-    if (!this.technology.tools && this.technology.fire && this.village.stone >= TECHNOLOGY.tools.stoneNeeded) {
-      this.technology.tools = true; this.village.stone -= TECHNOLOGY.tools.stoneCost; this.log('村民打造石器，採集更有效率。', 'discovery');
-    }
-    if (!this.technology.farming && this.technology.tools && this.month >= TECHNOLOGY.farming.earliestMonth && this.storedNutrition() > TECHNOLOGY.farming.foodNeeded) {
-      this.technology.farming = true; this.village.farmPlots = VILLAGE.initialFarmPlots; this.log('村民開始耕作，定居地周圍的糧食更穩定。', 'discovery');
-    }
-    if (this.technology.fire && this.weather === 'cold') for (const p of this.people) if (p.sheltered) p.health = clamp(p.health + HUMAN.fireHealingInCold, 0, LIFE.maximumHealth);
-    this.village.soil = clamp(this.village.soil + ACTIONS.farm.soilRecoveryPerMonth, 0, 100);
+    if (this.weather === 'cold') for (const p of this.people) if (p.sheltered && this.knows(p, 'fire')) p.health = clamp(p.health + HUMAN.fireHealingInCold, 0, LIFE.maximumHealth);
+    this.village.soil = this.village.fields.length ? Math.round(this.village.fields.reduce((sum, field) => sum + field.soil, 0) / this.village.fields.length) : 85;
   }
 };

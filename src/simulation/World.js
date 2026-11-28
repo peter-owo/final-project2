@@ -8,6 +8,8 @@ import { peopleSystem } from './systems/people.js';
 import { ecologySystem } from './systems/ecology.js';
 import { workSystem } from './systems/work.js';
 import { chronicleSystem } from './systems/chronicle.js';
+import { knowledgeSystem } from './systems/knowledge.js';
+import { agricultureSystem } from './systems/agriculture.js';
 
 export const WIDTH = WORLD.width;
 export const HEIGHT = WORLD.height;
@@ -58,7 +60,7 @@ export class World {
   seedLife() {
     const center = this.randomLand(c => c.terrain === 'grass' && distance(c, { x: WIDTH / 2, y: HEIGHT / 2 }) < 8) || this.randomLand();
     center.settlement = 1;
-    this.village = { x: center.x, y: center.y, storage: [], houses: [], construction: [], wood: VILLAGE.initialWood, stone: VILLAGE.initialStone, thatch: 12, seeds: VILLAGE.initialSeeds, farmPlots: 0, soil: 85 };
+    this.village = { x: center.x, y: center.y, storage: [], houses: [], construction: [], fields: [], wood: VILLAGE.initialWood, stone: VILLAGE.initialStone, thatch: 12, seeds: VILLAGE.initialSeeds, farmPlots: 0, soil: 85 };
     for (let i = 0; i < VILLAGE.initialShelters; i++) {
       const site = this.findHouseSite();
       this.village.houses.push(this.makeHouse('thatch', site));
@@ -114,12 +116,16 @@ export class World {
     this.chooseWeather();
     if (oldWeather !== this.weather && ['storm', 'drought', 'cold'].includes(this.weather)) this.log(`天氣轉為${WEATHER[this.weather].name}，生態環境開始改變。`, 'weather');
     this.updateLand();
+    if (this.weather === 'storm' && this.rand() < CLIMATE.lightningChanceDuringStorm) this.lightningFire();
+    this.updateCrops();
     this.updateHouses();
     this.updateStorage();
     this.updateAnimals();
     this.farmWorkersThisMonth = 0;
     this.huntWorkersThisMonth = 0;
     this.updatePeople();
+    this.shareKnowledge();
+    this.refreshTechnology();
     this.spreadDisease();
     this.updateVillage();
     if (this.foodWasteThisMonth >= 0.5) this.log(`${this.foodWasteThisMonth.toFixed(1)} 單位食物因腐敗或倉庫不足而損失。`, 'food');
@@ -137,7 +143,7 @@ export class World {
 }
 
 // The current model shares one state object; each system owns its methods and update phase.
-for (const system of [geographySystem, storageSystem, settlementSystem, environmentSystem, peopleSystem, ecologySystem, workSystem, chronicleSystem]) {
+for (const system of [geographySystem, storageSystem, settlementSystem, environmentSystem, peopleSystem, ecologySystem, workSystem, knowledgeSystem, agricultureSystem, chronicleSystem]) {
   for (const [name, descriptor] of Object.entries(Object.getOwnPropertyDescriptors(system))) {
     if (Object.hasOwn(World.prototype, name)) throw new Error(`Duplicate world method: ${name}`);
     Object.defineProperty(World.prototype, name, descriptor);

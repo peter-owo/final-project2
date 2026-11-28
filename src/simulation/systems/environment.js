@@ -2,6 +2,15 @@ import { TERRAIN, ANIMAL, WEATHER, CLIMATE, PLANTS, TREE, EVENTS } from '../../.
 import { clamp, distance } from '../math.js';
 
 export const environmentSystem = {
+  lightningFire() {
+    const cell = this.randomLand(site => site.terrain === 'forest' && site.tree && !site.hazard);
+    if (!cell) return;
+    cell.hazard = 'fire'; cell.hazardMonths = 2;
+    cell.tree.health -= TREE.fireHealthDamage;
+    cell.plants *= 0.7; cell.berries *= 0.7;
+    this.log(`雷擊引燃了 (${cell.x}, ${cell.y}) 的樹木。`, 'weather', { x: cell.x, y: cell.y, cause: 'lightning' });
+  },
+
   chooseWeather() {
     if (this.forcedMonths > 0) { this.weather = this.forcedWeather; this.forcedMonths--; return; }
     const roll = this.rand();
@@ -19,7 +28,9 @@ export const environmentSystem = {
       const growth = cell.fertility * weather.plant * (CLIMATE.plantMoistureBase + cell.moisture / 100) * TERRAIN[cell.terrain].plantGrowth;
       cell.plants = clamp(cell.plants + growth - (cell.hazard === 'fire' ? EVENTS.fire.plantLossPerMonth : 0), 0, PLANTS.maximumBiomass * cell.fertility);
       const plantShare = cell.plants / Math.max(1, PLANTS.maximumBiomass * cell.fertility);
+      const oldBerries = cell.berries;
       cell.berries = clamp(cell.berries + PLANTS.berryGrowth * cell.fertility * weather.plant * plantShare - (cell.hazard === 'fire' ? 3 : 0), 0, PLANTS.berryCapacity * cell.fertility * plantShare);
+      if (cell.berries > oldBerries + 0.05) cell.lastBerryGrowthMonth = this.month;
       cell.thatch = clamp(cell.thatch + PLANTS.thatchGrowth * cell.fertility * weather.plant * plantShare - (cell.hazard === 'fire' ? 3 : 0), 0, PLANTS.thatchCapacity * cell.fertility * plantShare);
       if (cell.tree) {
         cell.tree.age++;

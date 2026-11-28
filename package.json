@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "node server.js",
     "test": "node --test",
-    "simulate": "node scripts/simulate.mjs"
+    "simulate": "node scripts/simulate.mjs",
+    "evaluate": "node scripts/evaluate.mjs"
   }
 }

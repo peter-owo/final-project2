@@ -3,7 +3,7 @@ import { clamp, distance } from '../math.js';
 
 export const peopleSystem = {
   makePerson(x, y, age = 0, sex = this.rand() < 0.5 ? 'f' : 'm') {
-    return { id: ++this.id, x, y, age, sex, hunger: HUMAN.initialHungerMin + this.rand() * HUMAN.initialHungerRandom, health: HUMAN.initialHealth, injury: 0, disease: 0, pregnant: 0, cooldown: 0, homeId: null, sheltered: false, outsideNights: 0, onExpedition: false, lastHuntMonth: -1, task: '探索' };
+    return { id: ++this.id, x, y, age, sex, hunger: HUMAN.initialHungerMin + this.rand() * HUMAN.initialHungerRandom, health: HUMAN.initialHealth, injury: 0, disease: 0, pregnant: 0, cooldown: 0, homeId: null, sheltered: false, outsideNights: 0, onExpedition: false, lastHuntMonth: -1, task: '探索', traits: { curiosity: this.rand(), patience: this.rand() }, knowledge: {}, plan: null, decision: null };
   },
 
   updatePeople() {
@@ -19,11 +19,14 @@ export const peopleSystem = {
       if (person.disease > 0) { person.disease--; person.health -= LIFE.diseaseDamageMin + this.rand() * LIFE.diseaseDamageRandom; person.task = '生病'; }
       if (person.injury > 0) { person.health -= person.injury * LIFE.woundDamagePerPoint; person.injury = Math.max(0, person.injury - LIFE.woundHealingPerMonth); }
       const temperature = WEATHER[this.weather].temperature + CLIMATE.seasonTemperatureOffset[this.season];
-      if (temperature < CLIMATE.safeTemperatureMin && !(this.technology.fire && person.sheltered)) person.health -= CLIMATE.coldHealthDamage;
+      if (temperature < CLIMATE.safeTemperatureMin && !(this.knows(person, 'fire') && person.sheltered)) person.health -= CLIMATE.coldHealthDamage;
       if (temperature > CLIMATE.safeTemperatureMax) person.health -= CLIMATE.heatHealthDamage;
       const cell = this.getCell(person.x, person.y);
       const dinosaur = this.nearby(this.animals, person, HUMAN.dinosaurFleeRadius, a => a.species === 'dinosaur')[0];
       const house = this.homeOf(person);
+      this.observe(person);
+      const researchOptions = this.researchOptions(person);
+      person.decision = { chosen: null, reason: '', candidates: researchOptions };
       const lowNutrition = this.storedNutrition() < people.length * STORAGE.shortageNutritionPerPerson;
       const huntTarget = lowNutrition ? this.nearby(this.animals, person, ACTIONS.hunt.scoutRadius, a => (a.species === 'deer' || a.species === 'boar') && a.health > 0).sort((a, b) => distance(a, person) - distance(b, person))[0] : null;
       if (cell.hazard === 'fire') { person.health -= EVENTS.fire.humanDamagePerMonth; person.injury += 8; person.task = '逃離野火'; this.flee(person, cell); }
@@ -34,7 +37,11 @@ export const peopleSystem = {
         this.eatStoredFood(person);
       } else if (person.hunger > ACTIONS.eatStoredFood.seekWhenHungerAbove && house && this.storedNutrition() >= STORAGE.minimumMealNutrition) {
         this.moveToward(person, house, 1); person.hunger += ACTIONS.walk.hungerCost; person.task = '前往房子進食';
-      } else if (this.technology.farming && this.farmWorkersThisMonth < this.village.farmPlots && this.totalFood() < this.storageCapacity() * 0.8 && distance(person, this.village) <= ACTIONS.farm.workRadius && person.hunger < ACTIONS.farm.maximumWorkerHunger) {
+      } else if (person.plan && this.advanceExperiment(person)) {
+        // Long-running experiments survive interruptions caused by hunger or danger.
+      } else if (!person.plan && researchOptions[0]?.utility > 0.55 && this.startExperiment(person, researchOptions[0].kind) && this.advanceExperiment(person)) {
+        // Evidence, spare food and materials make an experiment worthwhile.
+      } else if (this.knows(person, 'farming') && this.farmWorkersThisMonth < this.village.farmPlots && this.totalFood() < this.storageCapacity() * 0.8 && distance(person, this.village) <= ACTIONS.farm.workRadius && person.hunger < ACTIONS.farm.maximumWorkerHunger) {
         this.farm(person);
       } else if (huntTarget && this.huntWorkersThisMonth < Math.max(ACTIONS.hunt.minimumHunters, Math.ceil(people.length * ACTIONS.hunt.hunterFraction)) && person.hunger < ACTIONS.hunt.maximumHunterHunger) {
         this.huntWorkersThisMonth++;
@@ -44,9 +51,9 @@ export const peopleSystem = {
         // Damaged buildings are repaired before new construction.
       } else if (person.hunger < ACTIONS.buildShelter.maximumWorkerHunger && this.rand() < ACTIONS.buildShelter.selectionChance && this.buildShelter(person)) {
         // The action method checks housing demand and location.
-      } else if (this.technology.farming && person.hunger < ACTIONS.openFarmPlot.maximumWorkerHunger && this.rand() < ACTIONS.openFarmPlot.selectionChance && this.openFarmPlot(person)) {
+      } else if (this.knows(person, 'farming') && this.shouldExpandFarm() && person.hunger < ACTIONS.openFarmPlot.maximumWorkerHunger && this.rand() < ACTIONS.openFarmPlot.selectionChance && this.openFarmPlot(person)) {
         // Additional fields need both materials and a local worker.
-      } else if (this.technology.fire && this.village.stone < BUILDINGS.stone.materials.stone && person.hunger < ACTIONS.gatherStone.maximumWorkerHunger && this.rand() < ACTIONS.gatherStone.dedicatedWorkerChance) {
+      } else if (this.village.stone < BUILDINGS.stone.materials.stone && person.hunger < ACTIONS.gatherStone.maximumWorkerHunger && this.rand() < ACTIONS.gatherStone.dedicatedWorkerChance) {
         if (cell.terrain === 'hill' && cell.stoneDeposit >= ACTIONS.gatherStone.stonePerAction) {
           this.village.stone += ACTIONS.gatherStone.stonePerAction;
           cell.stoneDeposit -= ACTIONS.gatherStone.stonePerAction;
@@ -77,6 +84,7 @@ export const peopleSystem = {
         person.hunger += ACTIONS.walk.hungerCost;
       }
       person.hunger = clamp(person.hunger, 0, LIFE.maximumHunger);
+      if (!person.decision.chosen) person.decision = { ...person.decision, chosen: person.task, reason: `生命 ${Math.round(person.health)}、飢餓 ${Math.round(person.hunger)}、儲糧 ${Math.round(this.storedNutrition())} 營養` };
       person.workX = person.x; person.workY = person.y;
       if (person.hunger >= LIFE.starvationAt) person.health -= LIFE.starvationDamage;
       else if (person.hunger < LIFE.healthyHungerBelow && person.disease === 0) person.health = clamp(person.health + LIFE.monthlyHealing, 0, LIFE.maximumHealth);

@@ -1,4 +1,4 @@
-import { TERRAIN, VILLAGE, LIFE, ANIMAL, WEATHER, PLANTS, TREE, ACTIONS, HOUSE, BUILDINGS } from '../../../rules/index.js';
+import { TERRAIN, LIFE, ANIMAL, PLANTS, TREE, ACTIONS, HOUSE, BUILDINGS } from '../../../rules/index.js';
 import { clamp, distance } from '../math.js';
 
 export const workSystem = {
@@ -24,13 +24,14 @@ export const workSystem = {
 
   forage(person, cell) {
     if (!cell || (cell.berries <= PLANTS.minimumForage && cell.thatch <= 1)) return false;
-    const gathered = Math.min(cell.berries, ACTIONS.forage.berriesTake + (this.technology.tools ? ACTIONS.forage.toolBonus : 0));
+    const gathered = Math.min(cell.berries, ACTIONS.forage.berriesTake + (this.knows(person, 'tools') ? ACTIONS.forage.toolBonus : 0));
     const thatch = Math.min(cell.thatch, ACTIONS.forage.thatchTake);
     cell.berries -= gathered;
     cell.thatch -= thatch;
     this.village.thatch += thatch;
     person.hunger = clamp(person.hunger + ACTIONS.forage.hungerCost, 0, LIFE.maximumHunger);
     this.storeFood('berries', gathered);
+    if (gathered > 0 && this.rand() < ACTIONS.forage.berrySeedChance) this.village.seeds++;
     person.task = gathered > 0 ? '採集食物' : '割取茅草';
     if (cell.tree && cell.tree.age >= TREE.matureAge && this.rand() < TREE.seedDropChance) this.village.seeds++;
     if (cell.terrain === 'hill' && cell.stoneDeposit >= ACTIONS.gatherStone.stonePerAction && this.rand() < ACTIONS.gatherStone.selectionChance) { this.village.stone += ACTIONS.gatherStone.stonePerAction; cell.stoneDeposit -= ACTIONS.gatherStone.stonePerAction; person.hunger += ACTIONS.gatherStone.hungerCost; }
@@ -40,26 +41,13 @@ export const workSystem = {
   hunt(person, prey) {
     if (!prey || prey.health <= 0 || distance(person, prey) > ACTIONS.hunt.searchRadius || person.hunger >= ACTIONS.hunt.maximumHunterHunger) return false;
     person.hunger = clamp(person.hunger + ACTIONS.hunt.hungerCost, 0, LIFE.maximumHunger);
-    if (this.rand() < (this.technology.tools ? ACTIONS.hunt.chanceWithTools : ACTIONS.hunt.chanceWithoutTools)) {
+    if (this.rand() < (this.knows(person, 'tools') ? ACTIONS.hunt.chanceWithTools : ACTIONS.hunt.chanceWithoutTools)) {
       prey.health -= ACTIONS.hunt.damage;
       prey.injury += ACTIONS.hunt.damage * ANIMAL.preyWoundFraction;
       if (prey.health <= 0) this.storeFood('meat', ACTIONS.hunt.meatOnKill);
     }
     if (this.rand() < ACTIONS.hunt.injuryChance) { person.health -= ACTIONS.hunt.injuryDamage; person.injury += ACTIONS.hunt.injuryDamage; }
     person.task = '狩獵';
-    return true;
-  },
-
-  farm(person) {
-    if (!this.technology.farming || this.farmWorkersThisMonth >= this.village.farmPlots || distance(person, this.village) > ACTIONS.farm.workRadius || person.hunger >= ACTIONS.farm.maximumWorkerHunger) return false;
-    const farmCell = this.getCell(this.village.x, this.village.y);
-    const harvest = ACTIONS.farm.grainPerWorker * WEATHER[this.weather].plant * (ACTIONS.farm.harvestMoistureBase + farmCell.moisture / 100) * (this.village.soil / 100) * clamp(farmCell.fertility / TERRAIN[farmCell.terrain].fertility, 0.2, 1.3);
-    this.storeFood('grain', harvest);
-    this.village.soil = Math.max(0, this.village.soil - ACTIONS.farm.soilUsePerWorker);
-    farmCell.fertility = Math.max(0.05, farmCell.fertility - PLANTS.grazingFertilityLoss);
-    this.farmWorkersThisMonth++;
-    person.hunger = clamp(person.hunger + ACTIONS.farm.hungerCost, 0, LIFE.maximumHunger);
-    person.task = '耕作';
     return true;
   },
 
@@ -84,18 +72,6 @@ export const workSystem = {
     person.hunger = clamp(person.hunger + HOUSE.repairHunger, 0, LIFE.maximumHunger);
     person.task = '修理房子';
     this.log(`村民修理了 (${house.x}, ${house.y}) 的房子。`, 'normal');
-    return true;
-  },
-
-  openFarmPlot(person) {
-    const needed = this.technology.farming && this.village.farmPlots * VILLAGE.peoplePerFarmPlot < this.people.length;
-    if (!needed || this.village.wood < VILLAGE.farmPlotWoodCost || this.village.seeds < VILLAGE.farmPlotSeedCost || person.hunger >= ACTIONS.openFarmPlot.maximumWorkerHunger || distance(person, this.village) > ACTIONS.openFarmPlot.workRadius) return false;
-    this.village.wood -= VILLAGE.farmPlotWoodCost;
-    this.village.seeds -= VILLAGE.farmPlotSeedCost;
-    this.village.farmPlots++;
-    person.hunger = clamp(person.hunger + ACTIONS.openFarmPlot.hungerCost, 0, LIFE.maximumHunger);
-    person.task = '開闢農田';
-    this.log('村民開闢一塊新農田。', 'normal');
     return true;
   }
 };
