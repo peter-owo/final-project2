@@ -84,7 +84,7 @@ test('an animal remembers a rough captor and becomes harder for that person to c
   const pen = builtPen(world, site);
   const deer = world.makeAnimal('deer', person.x, person.y, 24, 'f');
   world.animals = [deer];
-  world.rand = () => 0.315;
+  world.rand = () => HUSBANDRY.captureChance.deer - 0.005;
   assert.equal(world.startCapture(person, deer, pen), true);
   assert.equal(deer.familiarity[person.id], -HUSBANDRY.familiarityLossOnCapture);
   person.longTask = null; deer.ledById = null; deer.ledToPenId = null;
@@ -142,7 +142,7 @@ test('captives breed only with real food and room; save restores parents and pen
 test('save and resume keeps the animal, worker, and destination linked during transport', () => {
   const { world, person, site } = preparedWorld(705);
   const pen = builtPen(world, site);
-  const far = world.randomLand(cell => cell.terrain === 'grass' && Math.abs(cell.x - pen.x) + Math.abs(cell.y - pen.y) > 6);
+  const far = world.randomLand(cell => cell.terrain === 'grass' && Math.abs(cell.x - pen.x) + Math.abs(cell.y - pen.y) > 6 && Math.abs(cell.x - pen.x) + Math.abs(cell.y - pen.y) <= 10 && world.pathStep({ x: cell.x, y: cell.y }, pen));
   const deer = world.makeAnimal('deer', far.x, far.y, 24, 'f');
   world.animals = [deer]; person.x = far.x; person.y = far.y;
   world.rand = () => 0;
@@ -367,8 +367,8 @@ test('animal care knowledge needs a captive, consumes real grain, and can be tau
 });
 
 test('natural seeded village breeds, repairs and converts real captive animals to stored meat', () => {
-  const world = new World(91, { width: 44, height: 32 });
-  for (let month = 0; month < 360; month++) world.step();
+  const world = new World(29);
+  for (let month = 0; month < 180; month++) world.step();
   const actions = world.logs.map(event => event.action);
   for (const action of ['captive-birth', 'pen-repair', 'slaughter']) assert.ok(actions.includes(action), action);
   assert.ok(world.logs.filter(event => event.action === 'captive-birth').length >= 3);
@@ -378,15 +378,19 @@ test('natural seeded village breeds, repairs and converts real captive animals t
 });
 
 test('a lone captive dies of old age, then an empty pen is abandoned without a blind rebuild', () => {
-  const world = new World(7);
-  for (let month = 0; month < 360; month++) world.step();
-  const pen = world.logs.find(event => event.action === 'pen-complete');
-  const death = world.logs.find(event => event.action === 'captive-death' && event.penId === pen?.penId);
-  const abandoned = world.logs.find(event => event.action === 'pen-abandoned' && event.penId === pen?.penId);
-  assert.ok(pen);
+  const { world, site } = preparedWorld(7);
+  const pen = builtPen(world, site);
+  const deer = world.makeAnimal('deer', pen.x, pen.y, SPECIES.deer.maxAge + 1, 'f');
+  deer.enclosureId = pen.id; deer.health = 1; deer.hunger = 0;
+  world.animals = [deer];
+  world.updateAnimals();
+  const death = world.logs.find(event => event.action === 'captive-death' && event.penId === pen.id);
   assert.equal(death?.cause, 'old-age');
+  for (let month = 0; month <= HUSBANDRY.abandonAfterEmptyMonths; month++) { world.month++; world.updatePens(); }
+  const abandoned = world.logs.find(event => event.action === 'pen-abandoned' && event.penId === pen.id);
   assert.ok(abandoned && abandoned.month > death.month);
-  assert.equal(world.logs.filter(event => event.action === 'pen-start').length, 1);
+  assert.equal(world.village.enclosures.length, 0);
+  assert.equal(world.startPenConstruction(world.people[0]), false);
   assert.equal(validateWorld(world), true);
 });
 

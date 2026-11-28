@@ -1,4 +1,4 @@
-import { DEFENSE, LIFE, SPECIES } from '../../../rules/index.js';
+import { DEFENSE, LIFE, SPECIES, DAY } from '../../../rules/index.js';
 import { clamp, distance } from '../math.js';
 
 export const defenseSystem = {
@@ -66,7 +66,7 @@ export const defenseSystem = {
   startDefenseProject(person) {
     if (!this.knows(person, 'defense') || person.longTask || person.hunger > 55 || this.village.defenseProjects.length >= 2) return false;
     const cropLoss = this.observedThreat(person, 'crop-loss');
-    const attacks = this.observedThreat(person, 'attack');
+    const attacks = this.observedThreat(person, 'attack') + this.observedThreat(person, 'predator');
     if (cropLoss < DEFENSE.farmLossToAct && attacks < DEFENSE.attackToAct) return false;
     const damagedField = this.village.fields.find(field => (field.damage || 0) > 0 && this.defenseSite('cropFence', field));
     if (!damagedField && attacks < DEFENSE.attackToAct) return false;
@@ -85,10 +85,11 @@ export const defenseSystem = {
     return true;
   },
   workDefense(person) {
-    const project = this.village.defenseProjects.find(site => site.workers < DEFENSE.projectWorkers && distance(person, site) <= 8);
+    const project = this.village.defenseProjects.find(site => site.workers < DEFENSE.projectWorkers && distance(person, site) <= 20);
     if (!project || person.hunger >= 65) return false;
-    if (distance(person, project) > 1) this.moveToward(person, project, 1);
+    for (let step = 0; step < DAY.dayTravel && distance(person, project) > 1; step++) this.moveToward(person, project, 1);
     if (distance(person, project) <= 1) { project.progress++; project.workers++; person.hunger = clamp(person.hunger + DEFENSE.workerHunger, 0, LIFE.maximumHunger); person.task = `施工：${DEFENSE.kinds[project.kind].name}`; }
+    else person.task = '前往防禦工地';
     return true;
   },
   finishDefenseProjects() {

@@ -30,7 +30,7 @@ export const peopleSystem = {
       const house = this.shelterOf(person);
       this.deliverCargo(person);
       this.observe(person);
-      if (this.nearby(this.animals, person, 2, animal => (animal.species === 'deer' || animal.species === 'boar') && animal.health > 0 && animal.task?.includes('吃草')).length) person.animalObservations++;
+      if (this.nearby(this.animals, person, 5, animal => (animal.species === 'deer' || animal.species === 'boar') && animal.health > 0).length) person.animalObservations++;
       const researchOptions = this.researchOptions(person);
       person.decision = { chosen: null, reason: '', candidates: researchOptions };
       const lowNutrition = this.storedNutrition() < this.residents(this.village).length * STORAGE.shortageNutritionPerPerson;
@@ -47,9 +47,9 @@ export const peopleSystem = {
       else if (this.cargoAmount(person) >= 6 && distance(person, this.village) > 1) { this.moveToward(person, this.village, 1); person.task = '運送物資'; }
       else if (person.health < ACTIONS.rest.whenHealthBelow && person.hunger < ACTIONS.rest.maximumHunger) { person.health += ACTIONS.rest.healthRecovery; person.task = '休養'; }
       else if (person.expeditionId != null) { person.task = '遠征探索中'; }
-      else if (person.hunger > ACTIONS.eatStoredFood.seekWhenHungerAbove && house && this.storedNutrition() >= STORAGE.minimumMealNutrition && distance(person, house) <= ACTIONS.eatStoredFood.houseReach) {
+      else if (person.hunger > ACTIONS.eatStoredFood.seekWhenHungerAbove && house && this.totalFood() > 0 && distance(person, house) <= ACTIONS.eatStoredFood.houseReach) {
         this.eatStoredFood(person);
-      } else if (person.hunger > ACTIONS.eatStoredFood.seekWhenHungerAbove && house && this.storedNutrition() >= STORAGE.minimumMealNutrition) {
+      } else if (person.hunger > ACTIONS.eatStoredFood.seekWhenHungerAbove && house && this.totalFood() > 0) {
         this.moveToward(person, house, 1); person.hunger += ACTIONS.walk.hungerCost; person.task = '前往房子進食';
       } else if (person.plan && this.advanceExperiment(person)) {
         // Long-running experiments survive interruptions caused by hunger or danger.
@@ -59,10 +59,11 @@ export const peopleSystem = {
         // Feeding, construction and capture use physical food, materials and travel.
       } else if (this.knows(person, 'defense') && (this.repairDefense(person) || this.startDefenseProject(person))) {
         // Losses and observed attacks motivate physical barriers.
-      } else if (this.knows(person, 'farming') && this.farmWorkersThisMonth < this.village.farmPlots && this.totalFood() < this.storageCapacity() * 0.8 && distance(person, this.village) <= ACTIONS.farm.workRadius && person.hunger < ACTIONS.farm.maximumWorkerHunger) {
+      } else if (this.knows(person, 'farming') && this.village.fields.some(field => field.lastWorkedMonth !== this.month) && this.totalFood() < this.storageCapacity() * 0.8 && distance(person, this.village) <= ACTIONS.farm.workRadius && person.hunger < ACTIONS.farm.maximumWorkerHunger) {
         this.farm(person);
-      } else if (huntTarget && this.huntWorkersThisMonth < Math.max(ACTIONS.hunt.minimumHunters, Math.ceil(people.length * ACTIONS.hunt.hunterFraction)) && person.hunger < ACTIONS.hunt.maximumHunterHunger) {
+      } else if (huntTarget && (this.village.huntWorkersThisMonth || 0) < Math.max(ACTIONS.hunt.minimumHunters, Math.ceil(this.residents(this.village).length * ACTIONS.hunt.hunterFraction)) && person.hunger < ACTIONS.hunt.maximumHunterHunger) {
         this.huntWorkersThisMonth++;
+        this.village.huntWorkersThisMonth = (this.village.huntWorkersThisMonth || 0) + 1;
         if (distance(person, huntTarget) <= ACTIONS.hunt.searchRadius) { this.hunt(person, huntTarget); person.lastHuntMonth = this.month; }
         else { for (let i = 0; i < ACTIONS.hunt.trackingSteps; i++) this.moveToward(person, huntTarget, 1); person.hunger += ACTIONS.walk.hungerCost * ACTIONS.hunt.trackingSteps; person.task = '追蹤獵物'; person.onExpedition = true; }
       } else if (this.village.wood >= HOUSE.repairWood && this.rand() < HOUSE.repairSelectionChance && this.repairHouse(person)) {
@@ -71,7 +72,13 @@ export const peopleSystem = {
         // The action method checks housing demand and location.
       } else if (this.knows(person, 'farming') && this.shouldExpandFarm() && person.hunger < ACTIONS.openFarmPlot.maximumWorkerHunger && this.rand() < ACTIONS.openFarmPlot.selectionChance && this.openFarmPlot(person)) {
         // Additional fields need both materials and a local worker.
-      } else if (this.village.stone < BUILDINGS.stone.materials.stone && person.hunger < ACTIONS.gatherStone.maximumWorkerHunger && this.rand() < ACTIONS.gatherStone.dedicatedWorkerChance) {
+      } else if (this.village.wood < 28 && (this.village.timberWorkersThisMonth || 0) < Math.max(1, Math.ceil(this.residents(this.village).length * 0.15)) && person.hunger < ACTIONS.chopTree.maximumWorkerHunger && this.nearbyCells(this.village, 8, tile => tile.tree?.size >= TREE.minimumChopSize).length) {
+        const timber = this.nearbyCells(this.village, 8, tile => tile.tree?.size >= TREE.minimumChopSize).sort((a, b) => distance(a, person) - distance(b, person))[0];
+        this.timberWorkersThisMonth++;
+        this.village.timberWorkersThisMonth = (this.village.timberWorkersThisMonth || 0) + 1;
+        if (distance(person, timber) === 0) this.chopTree(person, timber);
+        else { this.moveToward(person, timber, 1); person.onExpedition = true; person.task = '尋找木材'; }
+      } else if (this.village.stone < (this.village.wood >= BUILDINGS.wood.materials.wood && this.village.houses.some(home => home.type === 'wood') ? BUILDINGS.stone.materials.stone : 4) && this.storedNutrition() > this.residents(this.village).length * 8 && person.hunger < ACTIONS.gatherStone.maximumWorkerHunger && this.rand() < ACTIONS.gatherStone.dedicatedWorkerChance) {
         if (cell.terrain === 'hill' && cell.stoneDeposit >= ACTIONS.gatherStone.stonePerAction) {
           this.packCargo(person, 'stone', ACTIONS.gatherStone.stonePerAction);
           cell.stoneDeposit -= ACTIONS.gatherStone.stonePerAction;
@@ -125,7 +132,10 @@ export const peopleSystem = {
       }
       if (person.sex === 'f' && person.age >= HUMAN.fertilityAgeMin && person.age < HUMAN.fertilityAgeMax && person.hunger < HUMAN.fertilityHungerBelow && person.health > HUMAN.fertilityHealthAbove && !person.pregnant && !person.cooldown && people.length < WORLD.maximumPeople) {
         const partner = this.eligibleConceptionPartner(person);
-        const supported = this.storedNutrition() > this.residents(this.village).length * HUMAN.foodReserveNutritionPerPerson;
+        const residents = this.residents(this.village);
+        const adults = residents.filter(member => member.age >= SOCIAL.childWorkAgeMonths && member.health > 50).length;
+        const dependents = residents.length - residents.filter(member => member.age >= SOCIAL.childWorkAgeMonths).length;
+        const supported = this.storedNutrition() > residents.length * Math.max(18, HUMAN.foodReserveNutritionPerPerson) && dependents < adults * 0.5;
         const shelterFactor = this.homeOf(person) ? 1 : 0.5;
         if (partner && supported && this.rand() < HUMAN.pregnancyChance * shelterFactor) {
           person.pregnant = HUMAN.gestationMonths;
@@ -189,6 +199,14 @@ export const peopleSystem = {
       if (person.longTask) continue;
       if (this.workDefense(person)) continue;
       if (person.onExpedition && !person.longTask) {
+        if (person.task === '尋找木材') {
+          const timber = this.nearbyCells(this.village, 8, tile => tile.tree?.size >= TREE.minimumChopSize).sort((a, b) => distance(a, person) - distance(b, person))[0];
+          if (timber) {
+            for (let step = 0; step < DAY.dayTravel && distance(person, timber) > 0; step++) this.moveToward(person, timber, 1);
+            if (distance(person, timber) === 0) { this.chopTree(person, timber); person.onExpedition = false; }
+          } else person.onExpedition = false;
+          continue;
+        }
         if (person.task === '尋找石材') {
           const hill = this.landCells().filter(cell => (cell.terrain === 'hill' || cell.terrain === 'mountain') && cell.stoneDeposit >= ACTIONS.gatherStone.stonePerAction).sort((a, b) => distance(a, person) - distance(b, person))[0];
           if (hill) {

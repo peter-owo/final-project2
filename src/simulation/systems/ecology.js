@@ -100,7 +100,7 @@ export const ecologySystem = {
         animal.cooldown = species.gestation + ANIMAL.recoveryExtraMonths;
       }
       const count = animals.filter(a => a.species === animal.species).length;
-      if (animal.sex === 'f' && animal.age >= species.maturity && animal.hunger < ANIMAL.hungerForReproductionBelow && animal.health > ANIMAL.healthForReproductionAbove && !animal.pregnant && !animal.cooldown && count < species.maximumPopulation) {
+      if (animal.sex === 'f' && animal.age >= species.maturity && animal.hunger < ANIMAL.hungerForReproductionBelow && animal.health > ANIMAL.healthForReproductionAbove && !animal.pregnant && !animal.cooldown && (count < species.maximumPopulation || animal.enclosureId != null)) {
         const mate = this.nearby(animals, animal, species.mateRadius, a => a.species === animal.species && a.sex === 'm' && a.age >= species.maturity && a.hunger < ANIMAL.mateHungerBelow && a.health > 0 && a.enclosureId === animal.enclosureId);
         const foodAvailable = species.prey ? animals.some(a => (a.species === 'deer' || a.species === 'boar') && a.health > 0 && distance(a, animal) <= ANIMAL.predatorPreyRadius) : cell.plants > ANIMAL.plantFoodForReproduction || animal.lastFedMonth === this.month;
         const penForBirth = this.enclosureOf(animal);

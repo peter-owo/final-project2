@@ -7,8 +7,8 @@ export const ACTIONS = {
   plantTree: { hungerCost: 4, seedCost: 1, minimumVillageSeeds: 2, selectionChance: 0.08, maximumWorkerHunger: 75 },
   gatherStone: { hungerCost: 3, stonePerAction: 2, selectionChance: 0.3, dedicatedWorkerChance: 0.45, maximumWorkerHunger: 75 },
   buildShelter: { hungerCost: 8, selectionChance: 0.3, workRadius: 4, maximumWorkerHunger: 70 },
-  openFarmPlot: { hungerCost: 7, selectionChance: 0.25, workRadius: 4, maximumWorkerHunger: 70 },
-  farm: { hungerCost: 4, workRadius: 6, maximumWorkerHunger: 65 },
-  hunt: { hungerCost: 10, searchRadius: 2, scoutRadius: 12, trackingSteps: 2, chanceWithoutTools: 0.52, chanceWithTools: 0.78, damage: 110, meatOnKill: 18, hunterFraction: 0.04, minimumHunters: 1, maximumHunterHunger: 101, injuryChance: 0.12, injuryDamage: 8 },
+  openFarmPlot: { hungerCost: 7, selectionChance: 0.45, workRadius: 4, maximumWorkerHunger: 70 },
+  farm: { hungerCost: 4, workRadius: 6, maximumWorkerHunger: 90 },
+  hunt: { hungerCost: 10, searchRadius: 2, scoutRadius: 12, trackingSteps: 2, chanceWithoutTools: 0.52, chanceWithTools: 0.78, damage: 110, meatOnKill: 18, hunterFraction: 0.12, minimumHunters: 2, maximumHunterHunger: 101, injuryChance: 0.12, injuryDamage: 8 },
   rest: { hungerCost: 0, healthRecovery: 2, whenHealthBelow: 50, maximumHunger: 55 }
 };

@@ -1,33 +1,34 @@
 import { TERRAIN, CLIMATE, PLANTS, TREE } from '../../../rules/index.js';
 import { clamp, distance } from '../math.js';
+import { perlin, fractalNoise } from '../noise.js';
 
 export const geographySystem = {
   makeCell(x, y) {
-    const nx = (x - this.width / 2) / (this.width * 0.45);
-    const ny = (y - this.height / 2) / (this.height * 0.46);
-    const wave = Math.sin(x * 0.16) * 0.07 + Math.cos(y * 0.13) * 0.055 + Math.sin(x * 0.29 + y * 0.21) * 0.025 + (this.rand() - 0.5) * 0.025;
-    const radius = Math.sqrt(nx * nx + ny * ny) + wave;
-    let terrain = 'water';
-    if (radius < 1.02) terrain = 'sand';
-    if (radius < 0.88) terrain = 'grass';
-    if (radius < 0.76 && Math.sin(x * 0.12 + y * 0.04) + Math.cos(y * 0.13 - x * 0.03) > 0.3) terrain = 'forest';
-    const ridge = Math.abs(x - (this.width * 0.36 + Math.sin(y * 0.1) * this.width * 0.045));
-    if (radius < 0.82 && y > this.height * 0.19 && y < this.height * 0.75) {
-      if (ridge < this.width * 0.018) terrain = 'mountain';
-      else if (ridge < this.width * 0.055) terrain = 'hill';
-      else if (ridge < this.width * 0.075) terrain = 'valley';
-    }
-    const lake = Math.hypot((x - this.width * 0.56) / this.width, (y - this.height * 0.58) / this.height) < 0.04;
-    const riverLine = this.height * (0.58 + Math.sin(x * 0.08) * 0.035);
-    const river = x >= this.width * 0.54 && x < this.width * 0.94 && Math.abs(y - riverLine) < Math.max(1, this.height * 0.01);
-    const bay = x > this.width * 0.78 && Math.abs(y - this.height * 0.29) < this.height * 0.055 && radius > 0.56;
-    let waterKind = radius >= 1.02 ? 'sea' : null;
-    if (lake || river || bay) { terrain = 'water'; waterKind = lake ? 'lake' : river ? 'river' : 'bay'; }
-    else if (terrain !== 'water' && Math.abs(y - riverLine) < this.height * 0.045 && x > this.width * 0.5) terrain = 'valley';
-    const fertility = TERRAIN[terrain].fertility;
-    const hasTree = terrain === 'forest' ? this.rand() < TREE.initialChanceInForest : terrain === 'grass' && this.rand() < TREE.initialChanceInGrass;
+    const nx = x / this.width, ny = y / this.height;
+    const radius = Math.hypot((nx - 0.5) / 0.5, (ny - 0.5) / 0.5);
+    const macro = fractalNoise(nx * 3.2, ny * 3.2, this.seed, 4);
+    const coast = fractalNoise(nx * 8, ny * 8, this.seed + 811, 3);
+    const elevation = 0.82 - radius * 0.7 + macro * 0.39 + coast * 0.13;
+    const moistureNoise = perlin(nx * 4.1 + 7, ny * 4.1 - 3, this.seed + 29);
+    const forestNoise = fractalNoise(nx * 5.8 + 3, ny * 5.8, this.seed + 277, 3);
+    const ridge = 1 - Math.abs(perlin(nx * 3.6 + 1, ny * 2.5 + 4, this.seed + 613) * 2 - 1);
+    const highland = perlin(nx * 2.2 + 4, ny * 2.2 + 2, this.seed + 397);
+    const riverY = this.height * (0.69 + (perlin(nx * 3.5 + 2, 1.7, this.seed + 109) - 0.5) * 0.22);
+    const riverDistance = Math.abs(y - riverY);
+    const river = nx > 0.43 && nx < 0.96 && riverDistance < Math.max(0.8, this.height * 0.009) && elevation > 0.16;
+    const lakeDistance = Math.hypot((nx - 0.49) / 0.052, (ny - 0.69) / 0.055);
+    const lake = lakeDistance + coast * 0.75 < 0.9 && elevation > 0.16;
+    let terrain = elevation < 0.16 ? 'water' : elevation < 0.23 ? 'sand' : 'grass';
+    let waterKind = terrain === 'water' ? 'sea' : null;
+    if (river || lake) { terrain = 'water'; waterKind = lake ? 'lake' : 'river'; }
+    else if (terrain !== 'water' && riverDistance < this.height * 0.055 && nx > 0.43 && elevation < 0.6) terrain = 'valley';
+    else if (terrain === 'grass' && elevation > 0.38 && ridge > 0.77 && highland > 0.55) terrain = 'mountain';
+    else if (terrain === 'grass' && elevation > 0.34 && ridge > 0.61 && highland > 0.48) terrain = 'hill';
+    else if (terrain === 'grass' && forestNoise + moistureNoise * 0.65 > 0.4) terrain = 'forest';
+    const fertility = clamp(TERRAIN[terrain].fertility * (0.72 + moistureNoise * 0.5), 0, 1);
+    const hasTree = terrain === 'forest' ? this.rand() < TREE.initialChanceInForest : (terrain === 'grass' || terrain === 'valley') && this.rand() < TREE.initialChanceInGrass;
     const plants = terrain === 'water' ? 0 : Math.round((PLANTS.initialMin + this.rand() * PLANTS.initialRandom) * fertility);
-    return { x, y, terrain, waterKind, fertility, plants, berries: terrain === 'water' ? 0 : Math.round(plants * (terrain === 'forest' ? 0.12 : 0.07)), thatch: terrain === 'water' ? 0 : Math.round(plants * (terrain === 'grass' || terrain === 'valley' ? 0.45 : 0.12)), stoneDeposit: terrain === 'hill' || terrain === 'mountain' ? 12 + Math.floor(this.rand() * 20) : 0, moisture: terrain === 'water' ? 100 : CLIMATE.initialMoistureMin + this.rand() * CLIMATE.initialMoistureRandom, tree: hasTree ? this.createTree(TREE.initialAgeMin + Math.floor(this.rand() * TREE.initialAgeRandom)) : null, barrier: null, hazard: null, hazardMonths: 0, settlement: 0 };
+    return { x, y, terrain, waterKind, fertility, plants, berries: terrain === 'water' ? 0 : Math.round(plants * (terrain === 'forest' ? 0.12 : 0.07)), thatch: terrain === 'water' ? 0 : Math.round(plants * (terrain === 'grass' || terrain === 'valley' ? 0.45 : 0.12)), stoneDeposit: terrain === 'hill' || terrain === 'mountain' ? 12 + Math.floor(this.rand() * 20) : 0, moisture: terrain === 'water' ? 100 : clamp(CLIMATE.initialMoistureMin + moistureNoise * CLIMATE.initialMoistureRandom, 0, 100), tree: hasTree ? this.createTree(TREE.initialAgeMin + Math.floor(this.rand() * TREE.initialAgeRandom)) : null, barrier: null, hazard: null, hazardMonths: 0, settlement: 0 };
   },
 
   createTree(age = 0) {

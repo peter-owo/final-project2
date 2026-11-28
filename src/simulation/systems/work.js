@@ -69,7 +69,10 @@ export const workSystem = {
   },
 
   buildShelter(person) {
-    const needed = this.housingCapacity() + this.village.construction.reduce((sum, site) => sum + BUILDINGS[site.type].residents, 0) < this.residents(this.village).length + 2;
+    const residents = this.residents(this.village).length;
+    const plannedHousing = this.village.construction.reduce((sum, site) => sum + BUILDINGS[site.type].residents, 0);
+    const plannedStorage = this.village.construction.reduce((sum, site) => sum + BUILDINGS[site.type].storage, 0);
+    const needed = this.housingCapacity() + plannedHousing < residents + 2 || (this.village.fields.length > 0 && this.storageCapacity() + plannedStorage < residents * 4);
     const site = this.findHouseSite();
     const type = ['stone', 'wood', 'thatch'].find(key => Object.entries(BUILDINGS[key].materials).every(([resource, amount]) => this.village[resource] >= amount));
     if (!site || !needed || !type || person.hunger >= ACTIONS.buildShelter.maximumWorkerHunger || distance(person, this.village) > ACTIONS.buildShelter.workRadius) return false;

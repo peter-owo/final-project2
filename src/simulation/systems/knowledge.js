@@ -16,12 +16,14 @@ export const knowledgeSystem = {
     for (let y = person.y - COGNITION.fireObservationRadius; y <= person.y + COGNITION.fireObservationRadius; y++) for (let x = person.x - COGNITION.fireObservationRadius; x <= person.x + COGNITION.fireObservationRadius; x++) {
       if (this.getCell(x, y)?.hazard === 'fire' && distance(person, { x, y }) <= COGNITION.fireObservationRadius) wildfire = true;
     }
+    const predator = this.nearby(this.animals, person, 5, animal => animal.health > 0 && ['wolf', 'dinosaur'].includes(animal.species))[0];
+    if (predator && !person.threatMemory.some(event => event.kind === 'predator' && event.month === this.month)) this.rememberThreat(person, 'predator', predator);
     const seen = {
       wildfire,
       stone: cells.some(cell => cell.stoneDeposit > 0),
       regrowth: cells.some(cell => cell.lastBerryGrowthMonth === this.month),
       'animal-care': this.animals.some(animal => animal.enclosureId != null && animal.health > 0 && distance(animal, person) <= COGNITION.observationRadius),
-      threat: this.observedThreat(person) > 0 || this.village.fields.some(field => (field.damage || 0) > 0 && distance(field, person) <= COGNITION.observationRadius)
+      threat: this.observedThreat(person) > 0 || !!predator || this.village.fields.some(field => (field.damage || 0) > 0 && distance(field, person) <= COGNITION.observationRadius)
     };
     for (const [kind, rule] of Object.entries(KNOWLEDGE)) {
       if (!seen[rule.observation] || owns(person, kind)) continue;

@@ -55,6 +55,7 @@ export class World {
     this.deaths = 0;
     this.farmWorkersThisMonth = 0;
     this.huntWorkersThisMonth = 0;
+    this.timberWorkersThisMonth = 0;
     this.extinct = new Set();
     this.technology = { fire: false, tools: false, farming: false, husbandry: false, defense: false };
     if (!Number.isInteger(this.width) || !Number.isInteger(this.height) || this.width < 32 || this.height < 24 || this.width > 384 || this.height > 288) throw new Error('World size must be within 32×24 and 384×288');
@@ -93,8 +94,9 @@ export class World {
     }
     this.storeFood('berries', STORAGE.initialBerries);
     this.storeFood('meat', STORAGE.initialMeat);
+    const startingSites = this.nearbyCells(center, 4, cell => cell.x === center.x && cell.y === center.y || this.pathStep(center, cell));
     for (let i = 0; i < WORLD.initialPeople; i++) {
-      const spot = this.nearestLand(center.x + Math.floor(this.rand() * 7) - 3, center.y + Math.floor(this.rand() * 7) - 3);
+      const spot = startingSites[Math.floor(this.rand() * startingSites.length)] || center;
       this.people.push(this.makePerson(spot.x, spot.y, (WORLD.initialHumanAgeYearsMin + Math.floor(this.rand() * WORLD.initialHumanAgeYearsRandom)) * WORLD.monthsPerYear, i % 2 ? 'f' : 'm'));
     }
     this.assignInitialHomes();
@@ -151,6 +153,8 @@ export class World {
     this.updateAnimals();
     this.farmWorkersThisMonth = 0;
     this.huntWorkersThisMonth = 0;
+    this.timberWorkersThisMonth = 0;
+    for (const place of this.settlements) { place.huntWorkersThisMonth = 0; place.timberWorkersThisMonth = 0; }
     this.updatePeople();
     this.shareKnowledge();
     this.refreshTechnology();

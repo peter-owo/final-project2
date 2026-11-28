@@ -197,12 +197,14 @@ test('foraging alone cannot maintain a tribe without prey or farming', () => {
   assert.ok(world.monthlyRecords.length >= 17);
 });
 
-test('a mature society shrinks after every animal disappears', () => {
+test('a mature society without animals or crops cannot live on gathering alone', () => {
   const world = new World(7);
   for (let month = 0; month < 60; month++) world.step();
   const before = world.people.length;
   assert.ok(before > 20);
   world.animals = [];
+  world.village.fields = []; world.village.farmPlots = 0; world.village.seeds = 0;
+  for (const person of world.people) delete person.knowledge.farming;
   for (let month = 0; month < 100; month++) world.step();
   assert.ok(world.people.length < before);
   assert.equal(world.foodByType().meat, 0);

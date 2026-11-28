@@ -91,6 +91,7 @@ export function loadWorld(snapshot) {
   const husbandryState = snapshot.version < 4 ? upgradeV3(socialState) : socialState;
   const phaseFiveState = snapshot.version < 5 ? upgradeV4(husbandryState) : husbandryState;
   const state = snapshot.version < 6 ? upgradeV5(phaseFiveState) : phaseFiveState;
+  state.timberWorkersThisMonth ??= 0;
   if (snapshot.version === SAVE_VERSION && JSON.stringify(state.village) !== JSON.stringify(state.settlements?.[0])) throw new Error('World validation failed: inconsistent primary settlement');
   const world = new World(state.seed, { width: state.width, height: state.height });
   for (const key of Object.keys(world)) {

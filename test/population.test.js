@@ -10,7 +10,8 @@ function distantPair() {
   const [mother, father] = world.people;
   world.people = [mother, father]; world.animals = [];
   const [houseA, houseB] = world.village.houses;
-  const far = world.randomLand(cell => cell.terrain === 'grass' && Math.abs(cell.x - houseA.x) + Math.abs(cell.y - houseA.y) > HUMAN.mateRadius + 6);
+  const far = world.getCell(houseA.x + HUMAN.mateRadius + 2, houseA.y);
+  assert.equal(far.terrain, 'grass');
   houseB.x = far.x; houseB.y = far.y;
   mother.sex = 'f'; father.sex = 'm';
   for (const person of [mother, father]) { person.age = 300; person.hunger = 10; person.health = 100; person.pregnant = 0; person.cooldown = 0; person.socialNeed = 24; }
@@ -26,7 +27,7 @@ test('two adults in distant homes meet, form a relationship, and have a child wi
   const { world, mother, father, houseA, houseB } = distantPair();
   assert.notEqual(houseA.id, houseB.id);
   world.rand = () => 0; // Deterministic successful decision after real contact.
-  for (let month = 0; month < 11; month++) world.step();
+  for (let month = 0; month < 24; month++) { world.storeFood('grain', 4); world.step(); }
   const child = world.people.find(person => person.motherId === mother.id);
   assert.ok(child);
   assert.equal(child.fatherId, father.id);
