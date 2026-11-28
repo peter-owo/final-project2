@@ -8,10 +8,11 @@ export function validateWorld(world) {
   if (!Number.isInteger(world.seed) || world.seed < 0 || world.seed > 0xffffffff) errors.push('invalid world seed');
   if (!Number.isInteger(world.month) || world.month < 0 || !Number.isInteger(world.day) || world.day < 0 || world.day >= DAY.daysPerMonth || !['day', 'night'].includes(world.phase)) errors.push('invalid simulation clock');
   if (!Number.isInteger(world.randomState) || world.randomState < 0 || world.randomState > 0xffffffff) errors.push('invalid random state');
-  const validMap = Array.isArray(world.cells) && world.cells.length === WORLD.height && world.cells.every(row => Array.isArray(row) && row.length === WORLD.width);
+  const validMap = Number.isInteger(world.width) && Number.isInteger(world.height) && world.width >= 32 && world.height >= 24 && Array.isArray(world.cells) && world.cells.length === world.height && world.cells.every(row => Array.isArray(row) && row.length === world.width);
   if (!validMap) errors.push('invalid map dimensions');
   else for (const row of world.cells) for (const cell of row) {
     if (![cell.fertility, cell.moisture, cell.plants, cell.berries, cell.thatch, cell.stoneDeposit].every(nonnegative)) { errors.push(`invalid resources at ${cell.x},${cell.y}`); break; }
+    if (cell.barrier && (!['cropFence', 'houseBarrier', 'wall', 'gate'].includes(cell.barrier.kind) || !finite(cell.barrier.health) || cell.barrier.health <= 0)) errors.push(`invalid barrier at ${cell.x},${cell.y}`);
   }
   const ids = new Set();
   if (!Array.isArray(world.people) || !Array.isArray(world.animals)) errors.push('invalid agents');
@@ -26,11 +27,15 @@ export function validateWorld(world) {
     if (!nonnegative(person.socialNeed) || person.socialNeed > 100 || !Array.isArray(person.knownPeople) || !nonnegative(person.animalObservations)) errors.push(`invalid social state for ${person.id}`);
     if (person.partnerId != null && (person.partnerId === person.id || !world.people.some(partner => partner.id === person.partnerId && partner.partnerId === person.id))) errors.push(`invalid partner for ${person.id}`);
     if (person.longTask && (!['meet', 'relocate', 'leadAnimal', 'approachAnimal', 'carePen'].includes(person.longTask.type) || !Number.isInteger(person.longTask.id) || !['active', 'paused'].includes(person.longTask.status) || (validMap && !world.isLand(person.longTask.x, person.longTask.y)))) errors.push(`invalid long task for ${person.id}`);
-    if (person.longTask?.type === 'carePen' && (!world.village.enclosures.some(pen => pen.id === person.longTask.penId) || !['repair', 'feed', 'slaughter'].includes(person.longTask.kind))) errors.push(`invalid pen care for ${person.id}`);
+    if (person.longTask?.type === 'carePen' && (!world.allPens().some(pen => pen.id === person.longTask.penId) || !['repair', 'feed', 'slaughter'].includes(person.longTask.kind))) errors.push(`invalid pen care for ${person.id}`);
+    if (!world.settlements?.some(place => place.id === person.settlementId) || !Array.isArray(person.threatMemory) || !person.exploration || !finite(person.riskTolerance) || person.riskTolerance < 0 || person.riskTolerance > 1) errors.push(`invalid frontier state for ${person.id}`);
+    if (person.expeditionId != null && !world.expeditions.some(team => team.id === person.expeditionId && team.memberIds.includes(person.id))) errors.push(`missing expedition for ${person.id}`);
     if (person.motherId === person.id || person.fatherId === person.id) errors.push(`self parent for ${person.id}`);
   }
-  if (!world.village || !Array.isArray(world.village.houses) || !Array.isArray(world.village.storage) || !Array.isArray(world.village.construction) || !Array.isArray(world.village.fields) || !Array.isArray(world.village.reservations) || !Array.isArray(world.village.enclosures) || !Array.isArray(world.village.penConstruction) || !nonnegative(world.feedUsedThisMonth)) errors.push('invalid settlement');
-  else {
+  if (!Array.isArray(world.settlements) || !world.settlements.length || !world.settlements.includes(world.village) || !nonnegative(world.feedUsedThisMonth)) errors.push('invalid settlement');
+  else for (const place of world.settlements) {
+    if (!Number.isInteger(place.id) || !Array.isArray(place.houses) || !Array.isArray(place.storage) || !Array.isArray(place.construction) || !Array.isArray(place.fields) || !Array.isArray(place.reservations) || !Array.isArray(place.enclosures) || !Array.isArray(place.penConstruction) || !Array.isArray(place.defenseProjects)) { errors.push(`invalid settlement ${place.id}`); continue; }
+    world.withSettlement(place, () => {
     for (const house of world.village.houses) {
       if (!BUILDINGS[house.type] || !finite(house.health) || (validMap && !world.isLand(house.x, house.y)) || ids.has(house.id)) errors.push(`invalid house ${house.id}`);
       ids.add(house.id);
@@ -54,11 +59,11 @@ export function validateWorld(world) {
     for (const animal of world.animals) {
       if (!nonnegative(animal.stress) || animal.stress > 100 || !Number.isInteger(animal.lastFedMonth)) errors.push(`invalid husbandry state for ${animal.id}`);
       if (!nonnegative(animal.docility) || animal.docility > 1 || !Number.isInteger(animal.generation) || animal.generation < 0 || !animal.familiarity || typeof animal.familiarity !== 'object' || Object.values(animal.familiarity).some(value => !finite(value) || value < -100 || value > 100)) errors.push(`invalid domestication state for ${animal.id}`);
-      if (animal.enclosureId != null && (!world.village.enclosures.some(pen => pen.id === animal.enclosureId && world.penCells(pen).some(cell => cell.x === animal.x && cell.y === animal.y)) || animal.ledById != null)) errors.push(`invalid enclosure assignment for ${animal.id}`);
-      if (animal.ledById != null && (!world.people.some(person => person.id === animal.ledById && person.longTask?.type === 'leadAnimal' && person.longTask.targetId === animal.id && person.longTask.penId === animal.ledToPenId) || !world.village.enclosures.some(pen => pen.id === animal.ledToPenId))) errors.push(`invalid leading for ${animal.id}`);
+      if (animal.enclosureId != null && (!world.allPens().some(pen => pen.id === animal.enclosureId && world.penCells(pen).some(cell => cell.x === animal.x && cell.y === animal.y)) || animal.ledById != null)) errors.push(`invalid enclosure assignment for ${animal.id}`);
+      if (animal.ledById != null && (!world.people.some(person => person.id === animal.ledById && person.longTask?.type === 'leadAnimal' && person.longTask.targetId === animal.id && person.longTask.penId === animal.ledToPenId) || !world.allPens().some(pen => pen.id === animal.ledToPenId))) errors.push(`invalid leading for ${animal.id}`);
     }
     for (const field of world.village.fields) {
-      if (!Number.isInteger(field.id) || ids.has(field.id) || !['fallow', 'growing', 'ripe'].includes(field.phase) || !nonnegative(field.soil) || field.soil > 100 || !nonnegative(field.growth) || !nonnegative(field.age) || !nonnegative(field.viability) || field.viability > 1 || (validMap && !world.isLand(field.x, field.y))) errors.push(`invalid field ${field.id}`);
+      if (!Number.isInteger(field.id) || ids.has(field.id) || !['fallow', 'growing', 'ripe'].includes(field.phase) || !nonnegative(field.soil) || field.soil > 100 || !nonnegative(field.growth) || !nonnegative(field.age) || !nonnegative(field.viability) || field.viability > 1 || !nonnegative(field.damage || 0) || (validMap && !world.isLand(field.x, field.y))) errors.push(`invalid field ${field.id}`);
       ids.add(field.id);
     }
     if (world.village.farmPlots !== world.village.fields.length) errors.push('farm plot count mismatch');
@@ -68,16 +73,19 @@ export function validateWorld(world) {
     }
     for (const resource of ['wood', 'stone', 'thatch', 'seeds']) if (!nonnegative(world.village[resource])) errors.push(`invalid ${resource}`);
     if (world.totalFood() > world.storageCapacity() + 0.00001) errors.push('food exceeds storage capacity');
-    const homeIds = new Set(world.village.houses.map(house => house.id));
-    for (const person of world.people) if (person.homeId != null && !homeIds.has(person.homeId)) errors.push(`missing home for ${person.id}`);
-    for (const house of world.village.houses) if (world.people.filter(person => person.homeId === house.id).length + world.village.reservations.filter(item => item.houseId === house.id).length > BUILDINGS[house.type].residents) errors.push(`overfull or overreserved house ${house.id}`);
+    const homeIds = new Set(world.settlements.flatMap(place => place.houses).map(house => house.id));
+    for (const person of world.residents(place)) if (person.homeId != null && !homeIds.has(person.homeId)) errors.push(`missing home for ${person.id}`);
+    for (const house of world.settlements.flatMap(place => place.houses)) if (world.people.filter(person => person.homeId === house.id).length + world.settlements.flatMap(place => place.reservations).filter(item => item.houseId === house.id).length > BUILDINGS[house.type].residents) errors.push(`overfull or overreserved house ${house.id}`);
     const reservedPeople = new Set();
     for (const reservation of world.village.reservations) {
       const person = world.people.find(item => item.id === reservation.personId);
       if (!person || !homeIds.has(reservation.houseId) || reservedPeople.has(reservation.personId) || person.longTask?.type !== 'relocate' || person.longTask.targetId !== reservation.houseId) errors.push('invalid bed reservation');
       reservedPeople.add(reservation.personId);
     }
+    });
   }
+  if (!Array.isArray(world.expeditions) || !world.territory || typeof world.territory !== 'object') errors.push('invalid frontier registry');
+  else for (const team of world.expeditions) if (!Number.isInteger(team.id) || !Array.isArray(team.memberIds) || !Array.isArray(team.provisions) || !world.settlements.some(place => place.id === team.originId) || !['outbound', 'camping', 'returning', 'returned', 'settled', 'failed'].includes(team.status) || !nonnegative(team.wood) || !nonnegative(team.thatch) || !nonnegative(team.seeds) || team.provisions.some(batch => !FOOD[batch.type] || !nonnegative(batch.amount))) errors.push(`invalid expedition ${team.id}`);
   if (!world.relationships || typeof world.relationships !== 'object' || !Array.isArray(world.households) || !Array.isArray(world.peopleArchive)) errors.push('invalid social registry');
   else {
     const live = new Map(world.people.map(person => [person.id, person]));

@@ -76,7 +76,7 @@ export const ecologySystem = {
         if (this.rand() < ANIMAL.forageWanderChance) { this.wander(animal); animal.hunger += ANIMAL.movementHungerCost; }
       } else {
         animal.task = '尋找草地';
-        const foodCell = this.landCells().filter(c => distance(c, animal) <= species.foodSearchRadius && c.plants > ANIMAL.foodSearchMinimum).sort((a, b) => b.plants - a.plants)[0];
+        const foodCell = this.nearbyCells(animal, species.foodSearchRadius, c => c.plants > ANIMAL.foodSearchMinimum).sort((a, b) => b.plants - a.plants)[0];
         if (foodCell) this.moveToward(animal, foodCell); else this.wander(animal);
         animal.hunger += ANIMAL.movementHungerCost;
       }
@@ -105,7 +105,7 @@ export const ecologySystem = {
         const foodAvailable = species.prey ? animals.some(a => (a.species === 'deer' || a.species === 'boar') && a.health > 0 && distance(a, animal) <= ANIMAL.predatorPreyRadius) : cell.plants > ANIMAL.plantFoodForReproduction || animal.lastFedMonth === this.month;
         const penForBirth = this.enclosureOf(animal);
         const room = animal.enclosureId == null || (penForBirth && this.penLoad(penForBirth) + animals.filter(item => item.enclosureId === penForBirth.id && item.pregnant > 0 && item.health > 0).length * HUSBANDRY.birthSpace <= HUSBANDRY.pen.capacity);
-        if (mate.length && foodAvailable && room && animal.stress < HUSBANDRY.stressedAbove && this.rand() < species.birthChance) { animal.pregnant = species.gestation; animal.pregnancyFatherId = mate[0].id; }
+        if (mate.length && foodAvailable && room && animal.stress < HUSBANDRY.stressedAbove && this.rand() < species.birthChance) { animal.pregnant = species.gestation; animal.pregnancyFatherId = (penForBirth?.breedingGoal === 'docility' ? mate.sort((a, b) => b.docility - a.docility)[0] : mate[0]).id; }
       }
     }
     this.animals = animals.filter(a => a.health > 0);

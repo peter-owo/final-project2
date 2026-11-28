@@ -321,7 +321,7 @@ test('version 4 pen saves migrate without inventing an earlier empty period', ()
   delete snapshot.state.village.enclosures[0].emptySinceMonth;
   const restored = loadWorld(snapshot);
   assert.equal(restored.village.enclosures[0].emptySinceMonth, restored.month);
-  assert.equal(saveWorld(restored).version, 5);
+  assert.equal(saveWorld(restored).version, 6);
   assert.equal(restored.village.enclosures[0].id, pen.id);
 });
 
@@ -367,7 +367,7 @@ test('animal care knowledge needs a captive, consumes real grain, and can be tau
 });
 
 test('natural seeded village breeds, repairs and converts real captive animals to stored meat', () => {
-  const world = new World(91);
+  const world = new World(91, { width: 44, height: 32 });
   for (let month = 0; month < 360; month++) world.step();
   const actions = world.logs.map(event => event.action);
   for (const action of ['captive-birth', 'pen-repair', 'slaughter']) assert.ok(actions.includes(action), action);
@@ -402,7 +402,7 @@ test('a version 3 world upgrades animals without inventing a captive history', (
   const restored = loadWorld(snapshot);
   assert.ok(restored.animals.every(animal => animal.enclosureId == null && animal.motherId == null));
   assert.equal(restored.village.enclosures.length, 0);
-  assert.equal(saveWorld(restored).version, 5);
+  assert.equal(saveWorld(restored).version, 6);
 });
 
 test('unmodified seeded simulation can build a pen, capture, and enclose an animal', () => {

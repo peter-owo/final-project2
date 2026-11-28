@@ -3,7 +3,7 @@ import { validateWorld } from './validate.js';
 import { KNOWLEDGE } from '../../rules/index.js';
 
 export const SAVE_FORMAT = 'island-chronicle-world';
-export const SAVE_VERSION = 5;
+export const SAVE_VERSION = 6;
 
 function upgradeV1(oldState) {
   const state = structuredClone(oldState);
@@ -59,6 +59,26 @@ function upgradeV4(oldState) {
   return state;
 }
 
+function upgradeV5(oldState) {
+  const state = structuredClone(oldState);
+  state.width = state.cells[0].length;
+  state.height = state.cells.length;
+  state.technology.defense = false;
+  state.village.id = ++state.id;
+  state.village.name = '初始聚落';
+  state.village.color = '#f2c77f';
+  state.village.camp = null;
+  state.village.knowledgeSummary = {};
+  state.village.defenseProjects = [];
+  state.settlements = [state.village];
+  state.expeditions = [];
+  state.territory = {};
+  for (const person of state.people) Object.assign(person, { settlementId: state.village.id, expeditionId: null, exploration: {}, cargo: [], riskTolerance: ((person.id * 37 + state.seed * 11) % 100) / 100, threatMemory: [], husbandryFailures: [] });
+  for (const field of state.village.fields) { field.damage = 0; field.lastDamageMonth = null; }
+  for (const cell of state.cells.flat()) { cell.barrier = null; cell.waterKind = cell.terrain === 'water' ? 'sea' : null; }
+  return state;
+}
+
 export function saveWorld(world) {
   validateWorld(world);
   const state = Object.fromEntries(Object.keys(world).map(key => [key, key === 'extinct' ? [...world.extinct] : structuredClone(world[key])]));
@@ -66,15 +86,18 @@ export function saveWorld(world) {
 }
 
 export function loadWorld(snapshot) {
-  if (!snapshot || snapshot.format !== SAVE_FORMAT || ![1, 2, 3, 4, SAVE_VERSION].includes(snapshot.version) || !snapshot.state || typeof snapshot.state !== 'object') throw new Error('Unsupported or invalid world save');
+  if (!snapshot || snapshot.format !== SAVE_FORMAT || ![1, 2, 3, 4, 5, SAVE_VERSION].includes(snapshot.version) || !snapshot.state || typeof snapshot.state !== 'object') throw new Error('Unsupported or invalid world save');
   const socialState = snapshot.version === 1 ? upgradeV2(upgradeV1(snapshot.state)) : snapshot.version === 2 ? upgradeV2(snapshot.state) : snapshot.state;
   const husbandryState = snapshot.version < 4 ? upgradeV3(socialState) : socialState;
-  const state = snapshot.version < 5 ? upgradeV4(husbandryState) : husbandryState;
-  const world = new World(state.seed);
+  const phaseFiveState = snapshot.version < 5 ? upgradeV4(husbandryState) : husbandryState;
+  const state = snapshot.version < 6 ? upgradeV5(phaseFiveState) : phaseFiveState;
+  if (snapshot.version === SAVE_VERSION && JSON.stringify(state.village) !== JSON.stringify(state.settlements?.[0])) throw new Error('World validation failed: inconsistent primary settlement');
+  const world = new World(state.seed, { width: state.width, height: state.height });
   for (const key of Object.keys(world)) {
     if (!Object.hasOwn(state, key)) throw new Error(`World save is missing ${key}`);
     world[key] = key === 'extinct' ? new Set(state.extinct) : structuredClone(state[key]);
   }
+  world.village = world.settlements[0];
   validateWorld(world);
   return world;
 }

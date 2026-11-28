@@ -1,7 +1,7 @@
 import { WIDTH, HEIGHT, SPECIES } from '../simulation/World.js';
 
 const TILE = 20;
-const COLORS = { water: '#204c59', sand: '#c7b78c', grass: '#698e65', forest: '#3f7359', hill: '#738475' };
+const COLORS = { water: '#204c59', sand: '#c7b78c', grass: '#698e65', forest: '#3f7359', hill: '#738475', mountain: '#8b908a', valley: '#80a46d' };
 
 function prepare(canvas, width, height) {
   const ratio = Math.min(window.devicePixelRatio || 1, 2);
@@ -15,15 +15,20 @@ function prepare(canvas, width, height) {
 }
 
 export function renderWorld(canvas, world, selected = null, aim = false) {
-  const width = WIDTH * TILE;
-  const height = HEIGHT * TILE;
+  const scale = Math.min(1, 128 / world.width, 96 / world.height);
+  const width = world.width * TILE * scale;
+  const height = world.height * TILE * scale;
   const ctx = prepare(canvas, width, height);
+  canvas.dataset.mapWidth = world.width;
+  canvas.dataset.mapHeight = world.height;
+  ctx.scale(scale, scale);
   ctx.fillStyle = '#1c4654';
   ctx.fillRect(0, 0, width, height);
   const time = performance.now() / 1000;
   for (const row of world.cells) for (const cell of row) {
     const x = cell.x * TILE, y = cell.y * TILE;
     if (cell.terrain === 'water') {
+      if (cell.waterKind === 'river' || cell.waterKind === 'lake') { ctx.fillStyle = '#326978'; ctx.fillRect(x, y, TILE, TILE); }
       if ((cell.x * 7 + cell.y * 13) % 9 === 0) {
         ctx.strokeStyle = `rgba(175,220,220,${0.14 + Math.sin(time * 1.8 + cell.x) * 0.055})`;
         ctx.lineWidth = 1.5;
@@ -33,6 +38,12 @@ export function renderWorld(canvas, world, selected = null, aim = false) {
     }
     ctx.fillStyle = COLORS[cell.terrain];
     ctx.fillRect(x, y, TILE + 0.5, TILE + 0.5);
+    const influence = world.territory?.[`${cell.x},${cell.y}`];
+    if (influence) {
+      const [owner, strength] = Object.entries(influence).reduce((best, entry) => entry[1] > best[1] ? entry : best, ['', 0]);
+      const place = world.settlements.find(item => item.id === Number(owner));
+      if (place && strength > 1) { ctx.fillStyle = place.color + '18'; ctx.fillRect(x, y, TILE, TILE); }
+    }
     if (cell.fertility < 0.35) { ctx.fillStyle = `rgba(92,75,55,${(0.35 - cell.fertility) * 0.9})`; ctx.fillRect(x, y, TILE, TILE); }
     if (cell.terrain === 'sand') {
       ctx.fillStyle = 'rgba(255,245,203,.15)';
@@ -58,7 +69,7 @@ export function renderWorld(canvas, world, selected = null, aim = false) {
       ctx.fillRect(left + 2, y + 1, canopy - 4, 3);
       ctx.fillRect(left + 2, y + 9, canopy - 4, 3);
     }
-    if (cell.terrain === 'hill') {
+    if (cell.terrain === 'hill' || cell.terrain === 'mountain') {
       ctx.fillStyle = '#a9aa8d';
       ctx.beginPath(); ctx.moveTo(x + 3, y + 15); ctx.lineTo(x + 9, y + 5); ctx.lineTo(x + 17, y + 15); ctx.fill();
     }
@@ -68,13 +79,22 @@ export function renderWorld(canvas, world, selected = null, aim = false) {
       if (cell.hazard === 'fire') { ctx.fillStyle = '#ffd57d'; ctx.beginPath(); ctx.arc(x + 10, y + 10, 3, 0, Math.PI * 2); ctx.fill(); }
     }
   }
-  for (const field of world.village.fields) {
+  for (const field of world.settlements.flatMap(place => place.fields)) {
     const x = field.x * TILE, y = field.y * TILE;
-    ctx.fillStyle = '#806944'; ctx.fillRect(x + 1, y + 1, TILE - 2, TILE - 2);
+    ctx.fillStyle = (field.damage || 0) > 0.4 ? '#905848' : '#806944'; ctx.fillRect(x + 1, y + 1, TILE - 2, TILE - 2);
     ctx.fillStyle = field.phase === 'ripe' ? '#dfc16e' : field.phase === 'growing' ? '#8fab65' : '#a08458';
     for (let i = 0; i < 3; i++) ctx.fillRect(x + 3 + i * 6, y + 3, 2, 14);
   }
-  for (const pen of world.village.enclosures) {
+  for (const cell of world.landCells()) if (cell.barrier) {
+    const x = cell.x * TILE, y = cell.y * TILE;
+    ctx.fillStyle = cell.barrier.kind === 'gate' ? '#e1c783' : cell.barrier.kind === 'wall' ? '#b0aaa0' : '#c79a66';
+    ctx.fillRect(x + 3, y + 7, 14, 5);
+    if (cell.barrier.kind === 'gate') { ctx.fillStyle = '#493e38'; ctx.fillRect(x + 8, y + 9, 4, 7); }
+  }
+  for (const project of world.settlements.flatMap(place => place.defenseProjects)) {
+    ctx.strokeStyle = '#e8ba7b'; ctx.strokeRect(project.x * TILE + 3, project.y * TILE + 3, 14, 14);
+  }
+  for (const pen of world.allPens()) {
     for (const cell of world.penCells(pen)) {
       const x = cell.x * TILE, y = cell.y * TILE;
       ctx.fillStyle = 'rgba(142,105,62,.16)'; ctx.fillRect(x, y, TILE, TILE);
@@ -86,12 +106,12 @@ export function renderWorld(canvas, world, selected = null, aim = false) {
     }
     ctx.fillStyle = '#e5c68e'; ctx.fillRect(pen.x * TILE + 8, pen.y * TILE + 15, 5, 3);
   }
-  for (const site of world.village.penConstruction) {
+  for (const site of world.settlements.flatMap(place => place.penConstruction)) {
     const x = site.x * TILE, y = site.y * TILE;
     ctx.strokeStyle = '#a17a53'; ctx.lineWidth = 2; ctx.strokeRect(x + 3, y + 3, TILE - 6, TILE - 6);
     ctx.fillStyle = '#e7c78b'; ctx.fillRect(x + 4, y + 9, Math.max(2, 12 * site.progress / 20), 3);
   }
-  for (const house of world.village.houses) {
+  for (const house of world.settlements.flatMap(place => place.houses)) {
     const x = house.x * TILE, y = house.y * TILE;
     ctx.fillStyle = house.health < 40 ? '#695f58' : { thatch: '#dfbe81', wood: '#a67854', stone: '#b8b9ac' }[house.type];
     ctx.fillRect(x + 3, y + 7, 14, 11);
@@ -103,18 +123,27 @@ export function renderWorld(canvas, world, selected = null, aim = false) {
     ctx.fillStyle = '#f5e2a8';
     ctx.fillRect(x + 5, y + 11, 2, 3);
   }
-  for (const site of world.village.construction) {
+  for (const site of world.settlements.flatMap(place => place.construction)) {
     const x = site.x * TILE, y = site.y * TILE;
     ctx.fillStyle = '#70523e'; ctx.fillRect(x + 3, y + 12, 14, 5);
     ctx.fillStyle = '#e7c78b'; ctx.fillRect(x + 4, y + 9, Math.max(2, 12 * site.progress / Math.max(1, { thatch: 24, wood: 48, stone: 90 }[site.type])), 3);
   }
-  const villageX = world.village.x * TILE, villageY = world.village.y * TILE;
-  ctx.fillStyle = 'rgba(251,224,154,.23)';
-  ctx.beginPath(); ctx.arc(villageX + 10, villageY + 10, 27, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = '#f8da9c';
-  ctx.beginPath(); ctx.moveTo(villageX + 2, villageY + 10); ctx.lineTo(villageX + 10, villageY + 2); ctx.lineTo(villageX + 18, villageY + 10); ctx.fill();
-  ctx.fillStyle = '#704d38'; ctx.fillRect(villageX + 5, villageY + 10, 11, 9);
-  ctx.fillStyle = '#f2c77f'; ctx.fillRect(villageX + 9, villageY + 13, 4, 6);
+  for (const place of world.settlements) {
+    const villageX = place.x * TILE, villageY = place.y * TILE;
+    ctx.fillStyle = place.color + '40';
+    ctx.beginPath(); ctx.arc(villageX + 10, villageY + 10, 27, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = place.color;
+    ctx.beginPath(); ctx.moveTo(villageX + 2, villageY + 10); ctx.lineTo(villageX + 10, villageY + 2); ctx.lineTo(villageX + 18, villageY + 10); ctx.fill();
+    ctx.fillStyle = '#704d38'; ctx.fillRect(villageX + 5, villageY + 10, 11, 9);
+    ctx.fillStyle = place.color; ctx.fillRect(villageX + 9, villageY + 13, 4, 6);
+  }
+  for (const team of world.expeditions.filter(item => ['outbound', 'camping', 'returning'].includes(item.status))) {
+    ctx.strokeStyle = '#f3d58d'; ctx.lineWidth = 2; ctx.beginPath();
+    for (const [i, point] of team.route.entries()) i ? ctx.lineTo(point.x * TILE + 10, point.y * TILE + 10) : ctx.moveTo(point.x * TILE + 10, point.y * TILE + 10);
+    ctx.stroke();
+    ctx.strokeStyle = '#ffe9a4'; ctx.strokeRect(team.target.x * TILE + 4, team.target.y * TILE + 4, 12, 12);
+    if (team.camp) { ctx.fillStyle = '#a46d4e'; ctx.fillRect(team.camp.x * TILE + 4, team.camp.y * TILE + 9, 12, 8); }
+  }
   const counters = new Map();
   for (const animal of world.animals) {
     const key = `${animal.x},${animal.y}`;
@@ -132,7 +161,7 @@ export function renderWorld(canvas, world, selected = null, aim = false) {
     const x = person.x * TILE + 5 + (count % 3) * 5, y = person.y * TILE + 9 + Math.floor(count / 3) * 5;
     ctx.fillStyle = person.disease ? '#b4a4b8' : '#f0d49f';
     ctx.beginPath(); ctx.arc(x, y - 3, 2.5, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = person.disease ? '#7a5974' : '#b35f4a';
+    ctx.fillStyle = person.disease ? '#7a5974' : world.settlementOf(person).color;
     ctx.fillRect(x - 2.5, y, 5, 5);
   }
   if (selected && world.isLand(selected.x, selected.y)) {
@@ -147,7 +176,7 @@ export function renderWorld(canvas, world, selected = null, aim = false) {
   if (world.phase === 'night') {
     ctx.fillStyle = 'rgba(14,26,52,.28)';
     ctx.fillRect(0, 0, width, height);
-    for (const house of world.village.houses) if (world.people.some(person => person.homeId === house.id && person.sheltered)) {
+    for (const house of world.settlements.flatMap(place => place.houses)) if (world.people.some(person => person.homeId === house.id && person.sheltered)) {
       ctx.fillStyle = '#fbd783'; ctx.fillRect(house.x * TILE + 5, house.y * TILE + 11, 2, 3);
     }
   }
@@ -155,7 +184,7 @@ export function renderWorld(canvas, world, selected = null, aim = false) {
 
 export function tileFromPointer(canvas, event) {
   const rect = canvas.getBoundingClientRect();
-  return { x: Math.floor((event.clientX - rect.left) / rect.width * WIDTH), y: Math.floor((event.clientY - rect.top) / rect.height * HEIGHT) };
+  return { x: Math.floor((event.clientX - rect.left) / rect.width * Number(canvas.dataset.mapWidth || WIDTH)), y: Math.floor((event.clientY - rect.top) / rect.height * Number(canvas.dataset.mapHeight || HEIGHT)) };
 }
 
 export function renderChart(canvas, history) {

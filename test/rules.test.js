@@ -12,10 +12,13 @@ test('work increases hunger while eating stored food reduces it', () => {
   const treeHealthBefore = treeCell.tree.health;
   assert.equal(world.chopTree(person, treeCell), true);
   assert.equal(person.hunger, 20 + ACTIONS.chopTree.hungerCost);
+  assert.ok(person.cargo.some(item => item.type === 'wood'));
+  person.x = world.village.x; person.y = world.village.y;
+  world.deliverCargo(person);
   assert.ok(world.village.wood > woodBefore);
   assert.equal(treeCell.tree.health, treeHealthBefore - ACTIONS.chopTree.treeDamage);
 
-  const house = world.village.houses[0];
+  const house = world.homeOf(person);
   person.x = house.x;
   person.y = house.y;
   person.hunger = 80;
@@ -162,7 +165,7 @@ test('meat nourishes far more than gathered food and eating requires a house', (
   const remote = world.randomLand(cell => world.village.houses.every(house => Math.abs(house.x - cell.x) + Math.abs(house.y - cell.y) > 2));
   person.x = remote.x; person.y = remote.y; person.hunger = 80;
   assert.equal(world.eatStoredFood(person), 0);
-  const house = world.village.houses[0];
+  const house = world.homeOf(person);
   person.x = house.x; person.y = house.y;
   const berries = world.eatStoredFood(person);
   world.village.storage = [];

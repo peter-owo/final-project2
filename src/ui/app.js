@@ -14,25 +14,55 @@ let lastDraw = 0;
 let visibleLogCount = 20;
 const TICK_MS = 80;
 const eventLabels = { ...Object.fromEntries(Object.entries(EVENTS).map(([key, value]) => [key, value.name])), dinosaur: '放出恐龍' };
+const settlementPanel = document.createElement('section');
+settlementPanel.className = 'panel';
+settlementPanel.innerHTML = '<div class="section-heading"><span class="eyebrow">SETTLEMENTS & EXPEDITIONS</span><h2>聚落與遠征</h2></div><div id="settlementList" class="world-facts"></div>';
+document.querySelector('.left-sidebar').append(settlementPanel);
+
+function updateSettlementStats() {
+  const list = $('settlementList');
+  list.replaceChildren();
+  for (const place of world.settlements) {
+    const row = document.createElement('div');
+    const label = document.createElement('span');
+    const value = document.createElement('strong');
+    label.textContent = place.name;
+    label.style.color = place.color;
+    const food = place.storage.reduce((sum, batch) => sum + batch.amount, 0);
+    value.textContent = `${world.residents(place).length} 人${place.status === 'abandoned' ? '（荒廢）' : ''} · 食物 ${food.toFixed(1)} · 農田 ${place.fields.length} · 畜欄 ${place.enclosures.length} · 技術 ${Object.values(place.knowledgeSummary || {}).filter(Boolean).length}`;
+    row.append(label, value); list.append(row);
+  }
+  for (const team of world.expeditions.filter(item => ['outbound', 'camping', 'returning'].includes(item.status))) {
+    const row = document.createElement('div');
+    row.textContent = `遠征隊 #${team.id} · ${team.memberIds.length} 人 · ${team.status} · 目標 ${team.target.x},${team.target.y}`;
+    list.append(row);
+  }
+}
 
 function updateStats() {
   const summary = world.summary();
+  const places = world.settlements;
+  const total = key => places.reduce((sum, place) => sum + place[key], 0);
+  const allHouses = places.flatMap(place => place.houses);
+  const allFood = places.flatMap(place => place.storage);
+  const foodAmount = type => allFood.filter(batch => batch.type === type).reduce((sum, batch) => sum + batch.amount, 0);
+  const freshness = type => foodAmount(type) ? Math.round(allFood.filter(batch => batch.type === type).reduce((sum, batch) => sum + batch.amount * batch.quality, 0) / foodAmount(type)) : 0;
   $('date').textContent = `第 ${summary.year} 年 · ${summary.season} · 第 ${summary.day} 天`;
   $('weather').textContent = `${summary.weather.icon} ${summary.weather.name} · ${summary.temperature}°C`;
-  $('food').textContent = `${summary.food} / ${summary.foodCapacity}`;
-  $('foodTypes').textContent = `${summary.foodByType.berries} / ${summary.foodByType.grain} / ${summary.foodByType.meat}`;
-  $('foodFreshness').textContent = `${summary.foodFreshness.berries}% / ${summary.foodFreshness.grain}% / ${summary.foodFreshness.meat}%`;
-  $('houses').textContent = `${summary.houses}（${summary.houseTypes.thatch} / ${summary.houseTypes.wood} / ${summary.houseTypes.stone}）`;
-  $('housing').textContent = `${summary.people - summary.homeless} / ${summary.housingCapacity} · 露宿 ${summary.homeless}`;
-  $('building').textContent = summary.construction;
-  $('materials').textContent = `${summary.wood} / ${summary.seeds}`;
-  $('buildingMaterials').textContent = `${summary.thatch} / ${summary.stone}`;
+  $('food').textContent = `${allFood.reduce((sum, batch) => sum + batch.amount, 0).toFixed(1)} / ${places.reduce((sum, place) => sum + world.withSettlement(place, () => world.storageCapacity()), 0)}`;
+  $('foodTypes').textContent = `${foodAmount('berries').toFixed(1)} / ${foodAmount('grain').toFixed(1)} / ${foodAmount('meat').toFixed(1)}`;
+  $('foodFreshness').textContent = `${freshness('berries')}% / ${freshness('grain')}% / ${freshness('meat')}%`;
+  $('houses').textContent = `${allHouses.length}（${allHouses.filter(house => house.type === 'thatch').length} / ${allHouses.filter(house => house.type === 'wood').length} / ${allHouses.filter(house => house.type === 'stone').length}）`;
+  $('housing').textContent = `${summary.people - summary.homeless} / ${allHouses.reduce((sum, house) => sum + BUILDINGS[house.type].residents, 0)} · 露宿 ${summary.homeless}`;
+  $('building').textContent = places.reduce((sum, place) => sum + place.construction.length, 0);
+  $('materials').textContent = `${total('wood').toFixed(1)} / ${total('seeds').toFixed(1)}`;
+  $('buildingMaterials').textContent = `${total('thatch').toFixed(1)} / ${total('stone').toFixed(1)}`;
   $('wildFood').textContent = `${summary.berries} / ${summary.fertility}%`;
-  $('farmPlots').textContent = `${summary.farmPlots} / ${summary.soil}`;
+  $('farmPlots').textContent = `${places.reduce((sum, place) => sum + place.fields.length, 0)} / ${summary.soil}`;
   $('treeCount').textContent = summary.trees;
   $('households').textContent = `${summary.households} / ${summary.couples}`;
   $('pregnancies').textContent = `${summary.pregnancies} / ${summary.availableBeds}`;
-  $('enclosures').textContent = `${summary.enclosures} / ${summary.captiveAnimals}`;
+  $('enclosures').textContent = `${world.allPens().length} / ${summary.captiveAnimals}`;
   $('feedUsed').textContent = `${summary.feedUsed} 份穀物`;
   $('era').textContent = Object.entries(summary.technology).filter(([, known]) => known).map(([kind]) => KNOWLEDGE[kind].name).join('・') || '尚無技術傳承';
   $('humanCount').textContent = summary.people;
@@ -43,6 +73,8 @@ function updateStats() {
   $('averageHealth').textContent = summary.humanHealth;
   $('averageHunger').textContent = summary.humanHunger;
   $('stageTitle').textContent = pendingEvent ? `選擇${eventLabels[pendingEvent]}的發生位置` : speed ? `${summary.phase === 'night' ? '夜晚：村民返家休息' : '白天：村民外出工作'} · 第 ${summary.day} 天` : '時間已暫停';
+  $('coordinate').textContent = `${world.width} × ${world.height} 格`;
+  updateSettlementStats();
   renderChart($('chart'), world.history);
 }
 
@@ -78,6 +110,9 @@ function updateDetails() {
   add('植被', `${Math.round(cell.plants)} / ${Math.round(cell.fertility * 100)}`);
   add('野果 / 茅草 / 石材', `${cell.berries.toFixed(1)} / ${cell.thatch.toFixed(1)} / ${cell.stoneDeposit}`);
   add('水分', `${Math.round(cell.moisture)}%`);
+  const field = world.settlements.flatMap(place => place.fields).find(item => item.x === cell.x && item.y === cell.y);
+  if (field) add('農田', `${field.phase} · 存活 ${Math.round(field.viability * 100)}% · 動物損害 ${(field.damage || 0).toFixed(2)}`);
+  if (cell.barrier) add('防禦工事', `${cell.barrier.kind} · 耐久 ${Math.round(cell.barrier.health)}`);
   add('樹木', cell.tree ? `${Math.round(cell.tree.age)} 月 · 生命 ${Math.round(cell.tree.health)} · 大小 ${Math.round(cell.tree.size)}` : '無');
   add('人類', `${localPeople.length} 人`);
   if (localPeople.length) {
@@ -91,6 +126,9 @@ function updateDetails() {
     if (person.longTask) add('持續任務', `${person.longTask.type} · ${person.longTask.status}`);
     add('社交接觸', `${person.knownPeople.length} 人 · 需求 ${Math.round(person.socialNeed)}`);
     add('目前決策', person.decision?.chosen || person.task);
+    add('所屬聚落 / 探索', `${world.settlementOf(person).name} · 已知 ${Object.keys(person.exploration || {}).length} 格`);
+    add('攜帶物資', person.cargo?.map(item => `${item.type} ${item.amount.toFixed(1)}`).join('、') || '無');
+    if (person.expeditionId) add('遠征', `#${person.expeditionId} · 目標 ${world.expeditions.find(team => team.id === person.expeditionId)?.target.x},${world.expeditions.find(team => team.id === person.expeditionId)?.target.y}`);
     if (person.decision?.reason) add('決策原因', person.decision.reason);
     if (person.plan) add('長期計畫', `${KNOWLEDGE[person.plan.kind]?.name || person.plan.kind} · ${person.plan.progress}/${KNOWLEDGE[person.plan.kind]?.duration || '?'} 月 · ${person.plan.status}`);
     const knowledge = Object.entries(person.knowledge || {}).map(([kind, record]) => `${KNOWLEDGE[kind]?.name || kind}：${record.status}${record.status === 'learned' ? '' : ` (${record.evidence})`}`);
@@ -98,12 +136,13 @@ function updateDetails() {
     if (person.decision?.candidates?.length) add('研究候選', person.decision.candidates.map(option => `${KNOWLEDGE[option.kind].name} ${option.utility}`).join('、'));
   }
   add('動物', animals.join(' · ') || '無');
-  const house = world.village.houses.find(item => item.x === cell.x && item.y === cell.y);
+  const house = world.settlements.flatMap(place => place.houses).find(item => item.x === cell.x && item.y === cell.y);
   if (house) add('房子', `${BUILDINGS[house.type].name} · 生命 ${Math.round(house.health)} · 住戶 ${world.people.filter(person => person.homeId === house.id).length}/${BUILDINGS[house.type].residents} · 倉庫 ${BUILDINGS[house.type].storage}`);
   if (house) add('預約床位', world.reservedBeds(house.id));
   const pen = world.penAt(cell.x, cell.y);
   if (pen) {
-    const herd = world.herdSummary(pen);
+    const owner = world.settlements.find(place => place.enclosures.some(item => item.id === pen.id));
+    const herd = world.withSettlement(owner, () => world.herdSummary(pen));
     const status = { damaged: '待修理', empty: '空置', 'feed-shortage': '飼料不足', overcrowded: '擁擠', breeding: '繁殖中', understocked: '待配對' }[herd.status];
     const goal = { 'secure-feed': '補足飼料', restock: '尋找動物', 'find-mate': '尋找配偶', 'reduce-herd': '降低密度', maintain: '維持族群' }[herd.managementGoal];
     add('木柵圈', `#${pen.id} · 耐久 ${Math.round(pen.health)} · ${world.penOccupancy(pen)}/3 隻 · ${status}`);
@@ -111,15 +150,18 @@ function updateDetails() {
     add('食物與管理', `牧草 ${Math.round(herd.forage)} · 穀物 ${herd.feedReserve.toFixed(1)} · ${goal}`);
     add('溫馴性與世代', `${Math.round(herd.averageDocility * 100)}% · 第 ${herd.highestGeneration} 代`);
   }
-  const penSite = world.village.penConstruction.find(site => site.x === cell.x && site.y === cell.y);
+  const penSite = world.settlements.flatMap(place => place.penConstruction).find(site => site.x === cell.x && site.y === cell.y);
   if (penSite) add('木柵圈施工', `${penSite.progress}/20 工日`);
-  const construction = world.village.construction.find(site => site.x === cell.x && site.y === cell.y);
+  const construction = world.settlements.flatMap(place => place.construction).find(site => site.x === cell.x && site.y === cell.y);
   if (construction) add('施工', `${BUILDINGS[construction.type].name} · ${construction.progress}/${BUILDINGS[construction.type].work} 工日`);
   const localAnimals = world.animals.filter(animal => animal.x === cell.x && animal.y === cell.y);
   if (localAnimals.length) add('動物平均生命 / 飢餓', `${Math.round(localAnimals.reduce((sum, animal) => sum + animal.health, 0) / localAnimals.length)} / ${Math.round(localAnimals.reduce((sum, animal) => sum + animal.hunger, 0) / localAnimals.length)}`);
   if (localAnimals.length) add('觀察中的動物', localAnimals.slice(0, 3).map(animal => `#${animal.id} ${SPECIES[animal.species].name} · 飢餓${Math.round(animal.hunger)} · 壓力${Math.round(animal.stress)} · ${animal.enclosureId ? `圈養於 #${animal.enclosureId}` : '野生'}`).join('、'));
   if (cell.hazard) add('環境', { fire: '野火', flood: '淹水', crater: '隕石坑' }[cell.hazard]);
-  if (cell.settlement) add('地標', '人類聚落');
+  const localSettlement = world.settlements.find(place => place.x === cell.x && place.y === cell.y);
+  if (localSettlement) add('地標', `${localSettlement.name} · ${world.residents(localSettlement).length} 人`);
+  const territory = world.territoryAt(cell.x, cell.y);
+  if (territory.length) add('地域影響', territory.slice(0, 2).map(entry => `${world.settlements.find(place => place.id === entry.settlementId)?.name || entry.settlementId} ${entry.strength.toFixed(1)}`).join(' / '));
 }
 
 function refresh() { updateStats(); updateLog(); updateDetails(); renderWorld($('worldCanvas'), world, selected, !!pendingEvent); }
@@ -155,9 +197,9 @@ $('worldCanvas').addEventListener('click', event => {
 
 $('worldCanvas').addEventListener('pointermove', event => {
   const tile = tileFromPointer($('worldCanvas'), event);
-  $('coordinate').textContent = world.getCell(tile.x, tile.y) ? `${tile.x}, ${tile.y} · ${world.isLand(tile.x, tile.y) ? '陸地' : '海洋'}` : `${WORLD.width} × ${WORLD.height} 格`;
+  $('coordinate').textContent = world.getCell(tile.x, tile.y) ? `${tile.x}, ${tile.y} · ${world.isLand(tile.x, tile.y) ? '陸地' : '海洋'}` : `${world.width} × ${world.height} 格`;
 });
-$('worldCanvas').addEventListener('pointerleave', () => { $('coordinate').textContent = `${WORLD.width} × ${WORLD.height} 格`; });
+$('worldCanvas').addEventListener('pointerleave', () => { $('coordinate').textContent = `${world.width} × ${world.height} 格`; });
 
 $('resetBtn').addEventListener('click', () => {
   world = new World(); selected = null; pendingEvent = null; accumulator = 0; visibleLogCount = 20;

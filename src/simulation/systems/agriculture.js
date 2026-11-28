@@ -30,22 +30,22 @@ export const agricultureSystem = {
   },
 
   shouldExpandFarm() {
-    if (this.village.fields.length * CROPS.peopleSupportedPerField >= this.people.length) return false;
+    if (this.village.fields.length * CROPS.peopleSupportedPerField >= this.residents(this.village).length) return false;
     const wildPrey = this.population('deer') + this.population('boar');
-    const nutritionPerPerson = this.storedNutrition() / Math.max(1, this.people.length);
-    return wildPrey < this.people.length * CROPS.minimumWildPreyPerPerson || nutritionPerPerson < CROPS.minimumStoredNutritionPerPerson;
+    const nutritionPerPerson = this.storedNutrition() / Math.max(1, this.residents(this.village).length);
+    return wildPrey < this.residents(this.village).length * CROPS.minimumWildPreyPerPerson || nutritionPerPerson < CROPS.minimumStoredNutritionPerPerson;
   },
 
   openFarmPlot(person) {
     if (!this.knows(person, 'farming') || person.hunger >= ACTIONS.openFarmPlot.maximumWorkerHunger || distance(person, this.village) > ACTIONS.openFarmPlot.workRadius) return false;
-    if (this.village.fields.length * CROPS.peopleSupportedPerField >= this.people.length || this.village.wood < CROPS.plotWoodCost || this.village.seeds < CROPS.plotSeedCost) return false;
-    const sites = this.landCells().filter(cell => cell.terrain === 'grass' && !cell.hazard && !cell.tree && !cell.settlement && !this.village.fields.some(field => field.x === cell.x && field.y === cell.y) && !this.penAt(cell.x, cell.y) && !this.village.penConstruction.some(site => distance(site, cell) <= 1) && !this.village.houses.some(house => house.x === cell.x && house.y === cell.y) && !this.village.construction.some(site => site.x === cell.x && site.y === cell.y) && distance(cell, this.village) <= CROPS.plotRadius);
+    if (this.village.fields.length * CROPS.peopleSupportedPerField >= this.residents(this.village).length || this.village.wood < CROPS.plotWoodCost || this.village.seeds < CROPS.plotSeedCost) return false;
+    const sites = this.nearbyCells(this.village, CROPS.plotRadius, cell => cell.terrain === 'grass' && !cell.hazard && !cell.tree && !cell.settlement && !this.village.fields.some(field => field.x === cell.x && field.y === cell.y) && !this.penAt(cell.x, cell.y) && !this.village.penConstruction.some(site => distance(site, cell) <= 1) && !this.village.houses.some(house => house.x === cell.x && house.y === cell.y) && !this.village.construction.some(site => site.x === cell.x && site.y === cell.y));
     sites.sort((a, b) => b.fertility * b.moisture - a.fertility * a.moisture);
     const cell = sites[0];
     if (!cell) return false;
     this.village.wood -= CROPS.plotWoodCost;
     this.village.seeds -= CROPS.plotSeedCost;
-    this.village.fields.push({ id: ++this.id, x: cell.x, y: cell.y, phase: 'growing', age: 0, growth: 0, viability: 1, care: 0, soil: Math.round(cell.fertility * 100), managerId: person.id });
+    this.village.fields.push({ id: ++this.id, x: cell.x, y: cell.y, phase: 'growing', age: 0, growth: 0, viability: 1, damage: 0, lastDamageMonth: null, care: 0, soil: Math.round(cell.fertility * 100), managerId: person.id });
     this.village.farmPlots = this.village.fields.length;
     person.hunger = clamp(person.hunger + ACTIONS.openFarmPlot.hungerCost, 0, LIFE.maximumHunger);
     person.task = '開田與播種';
@@ -61,7 +61,7 @@ export const agricultureSystem = {
     if (field.phase === 'fallow') {
       if (this.village.seeds < CROPS.seedCost) return false;
       this.village.seeds -= CROPS.seedCost;
-      field.phase = 'growing'; field.age = 0; field.growth = 0; field.viability = 1; field.care = 0; field.ripeAge = 0;
+      field.phase = 'growing'; field.age = 0; field.growth = 0; field.viability = 1; field.damage = 0; field.care = 0; field.ripeAge = 0;
       person.task = '播種';
     } else if (field.phase === 'ripe') {
       const cell = this.getCell(field.x, field.y);

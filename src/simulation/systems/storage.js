@@ -2,7 +2,7 @@ import { WEATHER, CLIMATE, ACTIONS, FOOD, STORAGE, BUILDINGS } from '../../../ru
 import { distance } from '../math.js';
 
 export const storageSystem = {
-  storageCapacity() { return this.village.houses.reduce((sum, house) => sum + BUILDINGS[house.type].storage, 0); },
+  storageCapacity() { return this.village.houses.reduce((sum, house) => sum + BUILDINGS[house.type].storage, 0) + (this.village.camp ? 10 : 0); },
 
   totalFood() { return this.village.storage.reduce((sum, batch) => sum + batch.amount, 0); },
 

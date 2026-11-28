@@ -4,16 +4,16 @@ import { clamp, distance } from '../math.js';
 export const settlementSystem = {
   findHouseSite() {
     const center = this.village;
-    const sites = this.landCells().filter(cell => (cell.terrain === 'grass' || cell.terrain === 'forest') && distance(cell, center) > 0 && distance(cell, center) <= HOUSE.siteRadius && !this.village.houses.some(house => house.x === cell.x && house.y === cell.y) && !this.village.construction.some(site => site.x === cell.x && site.y === cell.y) && !this.penAt(cell.x, cell.y) && !this.village.penConstruction.some(site => distance(site, cell) <= 1) && !this.village.fields.some(field => field.x === cell.x && field.y === cell.y) && !cell.hazard);
+    const sites = this.nearbyCells(center, HOUSE.siteRadius, cell => (cell.terrain === 'grass' || cell.terrain === 'forest') && distance(cell, center) > 0 && !this.village.houses.some(house => house.x === cell.x && house.y === cell.y) && !this.village.construction.some(site => site.x === cell.x && site.y === cell.y) && !this.penAt(cell.x, cell.y) && !this.village.penConstruction.some(site => distance(site, cell) <= 1) && !this.village.fields.some(field => field.x === cell.x && field.y === cell.y) && !cell.hazard);
     sites.sort((a, b) => distance(a, center) - distance(b, center));
     return sites.length ? sites[Math.floor(this.rand() * Math.min(sites.length, 12))] : null;
   },
 
   makeHouse(type, site) { return { id: ++this.id, type, x: site.x, y: site.y, health: BUILDINGS[type].health, age: 0 }; },
 
-  homeOf(person) { return this.village.houses.find(house => house.id === person.homeId) || null; },
+  homeOf(person) { return (this.settlements?.flatMap(place => place.houses) || this.village.houses).find(house => house.id === person.homeId) || null; },
 
-  shelterOf(person) { return this.homeOf(person) || this.village.houses.find(house => house.id === person.temporaryShelterId) || null; },
+  shelterOf(person) { return this.homeOf(person) || (this.settlements?.flatMap(place => place.houses) || this.village.houses).find(house => house.id === person.temporaryShelterId) || this.settlementOf(person)?.camp || null; },
 
   assignInitialHomes() {
     const occupancy = new Map(this.village.houses.map(house => [house.id, 0]));
@@ -26,8 +26,8 @@ export const settlementSystem = {
   assignHomes() {
     for (const person of this.people) {
       if (person.homeId != null && !this.homeOf(person)) { person.homeId = null; person.relocationCooldownUntil = 0; }
-      if (person.temporaryShelterId != null && !this.village.houses.some(house => house.id === person.temporaryShelterId)) person.temporaryShelterId = null;
-      if (person.longTask?.type === 'relocate' && !this.village.houses.some(house => house.id === person.longTask.targetId)) this.cancelLongTask(person, '目標房屋已倒塌');
+      if (person.temporaryShelterId != null && !(this.settlements?.flatMap(place => place.houses) || this.village.houses).some(house => house.id === person.temporaryShelterId)) person.temporaryShelterId = null;
+      if (person.longTask?.type === 'relocate' && !(this.settlements?.flatMap(place => place.houses) || this.village.houses).some(house => house.id === person.longTask.targetId)) this.cancelLongTask(person, '目標房屋已倒塌');
     }
     this.village.reservations = this.village.reservations.filter(reservation => this.people.some(person => person.id === reservation.personId) && this.village.houses.some(house => house.id === reservation.houseId));
   },
@@ -35,6 +35,11 @@ export const settlementSystem = {
   housingCapacity() { return this.village.houses.reduce((sum, house) => sum + BUILDINGS[house.type].residents, 0); },
 
   updateHouses() {
+    if (this.village.camp) {
+      const camp = this.village.camp;
+      camp.health -= BUILDINGS.camp.wear + (this.getCell(camp.x, camp.y)?.hazard === 'fire' ? HOUSE.fireDamagePerMonth : 0);
+      if (camp.health <= 0) { this.village.camp = null; this.log(`${this.village.name}的營地倒塌。`, 'loss', { action: 'camp-destroyed', settlementId: this.village.id }); }
+    }
     const before = this.village.houses.length;
     for (const house of this.village.houses) {
       house.age++;
@@ -61,7 +66,7 @@ export const settlementSystem = {
   },
 
   updateVillage() {
-    if (this.weather === 'cold') for (const p of this.people) if (p.sheltered && this.knows(p, 'fire')) p.health = clamp(p.health + HUMAN.fireHealingInCold, 0, LIFE.maximumHealth);
+    if (this.weather === 'cold') for (const p of this.residents(this.village)) if (p.sheltered && this.knows(p, 'fire')) p.health = clamp(p.health + HUMAN.fireHealingInCold, 0, LIFE.maximumHealth);
     this.village.soil = this.village.fields.length ? Math.round(this.village.fields.reduce((sum, field) => sum + field.soil, 0) / this.village.fields.length) : 85;
   }
 };

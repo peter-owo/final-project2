@@ -2,11 +2,28 @@ import { TERRAIN, LIFE, ANIMAL, PLANTS, TREE, ACTIONS, HOUSE, BUILDINGS } from '
 import { clamp, distance } from '../math.js';
 
 export const workSystem = {
+  cargoAmount(person) { return (person.cargo || []).reduce((sum, item) => sum + item.amount, 0); },
+  packCargo(person, type, amount) {
+    person.cargo ||= [];
+    const packed = Math.min(Math.max(0, 12 - this.cargoAmount(person)), amount);
+    if (packed > 0) person.cargo.push({ type, amount: packed });
+    return packed;
+  },
+  deliverCargo(person) {
+    if (!person.cargo?.length || distance(person, this.village) > 1) return false;
+    for (const item of person.cargo) {
+      if (item.type === 'berries' || item.type === 'meat' || item.type === 'grain') this.storeFood(item.type, item.amount);
+      else this.village[item.type] += item.amount;
+    }
+    person.cargo = [];
+    person.task = '運送物資到聚落';
+    return true;
+  },
   chopTree(person, cell) {
-    if (!cell?.tree || cell.tree.size < TREE.minimumChopSize || person.hunger >= ACTIONS.chopTree.maximumWorkerHunger) return false;
+    if (!cell?.tree || cell.tree.size < TREE.minimumChopSize || person.hunger >= ACTIONS.chopTree.maximumWorkerHunger || this.cargoAmount(person) >= 12) return false;
     person.hunger = clamp(person.hunger + ACTIONS.chopTree.hungerCost, 0, LIFE.maximumHunger);
     cell.tree.health -= ACTIONS.chopTree.treeDamage;
-    this.village.wood += Math.floor(ACTIONS.chopTree.woodPerAction + cell.tree.size * TREE.woodPerSize);
+    this.packCargo(person, 'wood', Math.floor(ACTIONS.chopTree.woodPerAction + cell.tree.size * TREE.woodPerSize));
     if (this.rand() < ACTIONS.chopTree.seedChance) this.village.seeds++;
     if (cell.tree.health <= 0) cell.tree = null;
     person.task = '砍樹';
@@ -23,18 +40,18 @@ export const workSystem = {
   },
 
   forage(person, cell) {
-    if (!cell || (cell.berries <= PLANTS.minimumForage && cell.thatch <= 1)) return false;
-    const gathered = Math.min(cell.berries, ACTIONS.forage.berriesTake + (this.knows(person, 'tools') ? ACTIONS.forage.toolBonus : 0));
-    const thatch = Math.min(cell.thatch, ACTIONS.forage.thatchTake);
+    if (!cell || (cell.berries <= PLANTS.minimumForage && cell.thatch <= 1) || this.cargoAmount(person) >= 12) return false;
+    const gathered = Math.min(cell.berries, ACTIONS.forage.berriesTake + (this.knows(person, 'tools') ? ACTIONS.forage.toolBonus : 0), 12 - this.cargoAmount(person));
+    const thatch = Math.min(cell.thatch, ACTIONS.forage.thatchTake, 12 - this.cargoAmount(person) - gathered);
     cell.berries -= gathered;
     cell.thatch -= thatch;
-    this.village.thatch += thatch;
+    this.packCargo(person, 'thatch', thatch);
     person.hunger = clamp(person.hunger + ACTIONS.forage.hungerCost, 0, LIFE.maximumHunger);
-    this.storeFood('berries', gathered);
+    this.packCargo(person, 'berries', gathered);
     if (gathered > 0 && this.rand() < ACTIONS.forage.berrySeedChance) this.village.seeds++;
     person.task = gathered > 0 ? '採集食物' : '割取茅草';
     if (cell.tree && cell.tree.age >= TREE.matureAge && this.rand() < TREE.seedDropChance) this.village.seeds++;
-    if (cell.terrain === 'hill' && cell.stoneDeposit >= ACTIONS.gatherStone.stonePerAction && this.rand() < ACTIONS.gatherStone.selectionChance) { this.village.stone += ACTIONS.gatherStone.stonePerAction; cell.stoneDeposit -= ACTIONS.gatherStone.stonePerAction; person.hunger += ACTIONS.gatherStone.hungerCost; }
+    if (cell.terrain === 'hill' && cell.stoneDeposit >= ACTIONS.gatherStone.stonePerAction && this.rand() < ACTIONS.gatherStone.selectionChance) { this.packCargo(person, 'stone', ACTIONS.gatherStone.stonePerAction); cell.stoneDeposit -= ACTIONS.gatherStone.stonePerAction; person.hunger += ACTIONS.gatherStone.hungerCost; }
     return true;
   },
 
@@ -44,7 +61,7 @@ export const workSystem = {
     if (this.rand() < (this.knows(person, 'tools') ? ACTIONS.hunt.chanceWithTools : ACTIONS.hunt.chanceWithoutTools)) {
       prey.health -= ACTIONS.hunt.damage;
       prey.injury += ACTIONS.hunt.damage * ANIMAL.preyWoundFraction;
-      if (prey.health <= 0) this.storeFood('meat', ACTIONS.hunt.meatOnKill);
+      if (prey.health <= 0) this.packCargo(person, 'meat', ACTIONS.hunt.meatOnKill);
     }
     if (this.rand() < ACTIONS.hunt.injuryChance) { person.health -= ACTIONS.hunt.injuryDamage; person.injury += ACTIONS.hunt.injuryDamage; }
     person.task = '狩獵';
@@ -52,7 +69,7 @@ export const workSystem = {
   },
 
   buildShelter(person) {
-    const needed = this.housingCapacity() + this.village.construction.reduce((sum, site) => sum + BUILDINGS[site.type].residents, 0) < this.people.length + 2;
+    const needed = this.housingCapacity() + this.village.construction.reduce((sum, site) => sum + BUILDINGS[site.type].residents, 0) < this.residents(this.village).length + 2;
     const site = this.findHouseSite();
     const type = ['stone', 'wood', 'thatch'].find(key => Object.entries(BUILDINGS[key].materials).every(([resource, amount]) => this.village[resource] >= amount));
     if (!site || !needed || !type || person.hunger >= ACTIONS.buildShelter.maximumWorkerHunger || distance(person, this.village) > ACTIONS.buildShelter.workRadius) return false;

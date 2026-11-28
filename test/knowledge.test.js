@@ -8,7 +8,7 @@ test('stored materials and elapsed time alone cannot unlock a technology', () =>
   world.people = [];
   world.village.wood = 100; world.village.stone = 100; world.village.seeds = 100;
   for (let month = 0; month < 120; month++) world.step();
-  assert.deepEqual(world.technology, { fire: false, tools: false, farming: false, husbandry: false });
+  assert.deepEqual(world.technology, { fire: false, tools: false, farming: false, husbandry: false, defense: false });
 });
 
 test('local observation, costly experiment, pause, and teaching preserve individual knowledge', () => {
@@ -54,5 +54,5 @@ test('version 1 saves migrate global technology to individual knowledge and phys
   const restored = loadWorld(legacy);
   assert.equal(restored.village.fields.length, 2);
   assert.ok(restored.people.every(person => restored.knows(person, 'farming')));
-  assert.equal(saveWorld(restored).version, 5);
+  assert.equal(saveWorld(restored).version, 6);
 });

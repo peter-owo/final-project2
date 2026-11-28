@@ -1,4 +1,4 @@
-import { COGNITION, KNOWLEDGE, CROPS, LIFE, WEATHER, HUSBANDRY } from '../../../rules/index.js';
+﻿import { COGNITION, KNOWLEDGE, CROPS, LIFE, WEATHER, HUSBANDRY } from '../../../rules/index.js';
 import { clamp, distance } from '../math.js';
 
 const owns = (person, kind) => person.knowledge?.[kind]?.status === 'learned';
@@ -20,7 +20,8 @@ export const knowledgeSystem = {
       wildfire,
       stone: cells.some(cell => cell.stoneDeposit > 0),
       regrowth: cells.some(cell => cell.lastBerryGrowthMonth === this.month),
-      'animal-care': this.animals.some(animal => animal.enclosureId != null && animal.health > 0 && distance(animal, person) <= COGNITION.observationRadius)
+      'animal-care': this.animals.some(animal => animal.enclosureId != null && animal.health > 0 && distance(animal, person) <= COGNITION.observationRadius),
+      threat: this.observedThreat(person) > 0 || this.village.fields.some(field => (field.damage || 0) > 0 && distance(field, person) <= COGNITION.observationRadius)
     };
     for (const [kind, rule] of Object.entries(KNOWLEDGE)) {
       if (!seen[rule.observation] || owns(person, kind)) continue;
@@ -32,7 +33,7 @@ export const knowledgeSystem = {
   },
 
   researchOptions(person) {
-    const reserve = this.storedNutrition() / Math.max(1, this.people.length);
+    const reserve = this.storedNutrition() / Math.max(1, this.residents(this.village).length);
     return Object.entries(KNOWLEDGE).filter(([kind, rule]) => {
       const record = person.knowledge[kind];
       return !owns(person, kind) && record?.evidence >= rule.evidence && Object.entries(rule.materials).every(([resource, amount]) => this.village[resource] >= amount);
@@ -50,7 +51,7 @@ export const knowledgeSystem = {
     const rule = KNOWLEDGE[kind];
     const record = person.knowledge[kind];
     if (!rule || !record || record.evidence < rule.evidence || owns(person, kind) || person.plan || person.health < COGNITION.minimumHealth || person.hunger >= COGNITION.safeHunger) return false;
-    if (this.storedNutrition() < this.people.length * COGNITION.foodReservePerPerson) return false;
+    if (this.storedNutrition() < this.residents(this.village).length * COGNITION.foodReservePerPerson) return false;
     if (Object.entries(rule.materials).some(([resource, amount]) => this.village[resource] < amount)) return false;
     if (distance(person, this.village) > (kind === 'husbandry' ? HUSBANDRY.siteRadius : COGNITION.experimentSiteRadius)) return false;
     const trialAnimal = kind === 'husbandry' ? this.animals.find(animal => animal.enclosureId != null && animal.health > 0 && distance(animal, person) <= COGNITION.observationRadius) : null;
@@ -116,7 +117,7 @@ export const knowledgeSystem = {
   shareKnowledge() {
     for (const teacher of this.people) for (const kind of Object.keys(KNOWLEDGE)) {
       if (!owns(teacher, kind)) continue;
-      const learner = this.nearby(this.people, teacher, COGNITION.communicationRadius, person => !owns(person, kind) && person.health > 0)[0];
+      const learner = this.nearby(this.people, teacher, COGNITION.communicationRadius, person => person.settlementId === teacher.settlementId && !owns(person, kind) && person.health > 0)[0];
       if (!learner || this.rand() >= COGNITION.teachingChance) continue;
       const record = learner.knowledge[kind] ||= { status: 'observed', evidence: 0, confidence: 0, attempts: 0 };
       record.evidence += 1;

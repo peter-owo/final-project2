@@ -12,13 +12,17 @@ import { knowledgeSystem } from './systems/knowledge.js';
 import { agricultureSystem } from './systems/agriculture.js';
 import { socialSystem } from './systems/social.js';
 import { husbandrySystem } from './systems/husbandry.js';
+import { defenseSystem } from './systems/defense.js';
+import { frontierSystem } from './systems/frontier.js';
 
 export const WIDTH = WORLD.width;
 export const HEIGHT = WORLD.height;
 export { SPECIES };
 
 export class World {
-  constructor(seed = Date.now()) {
+  constructor(seed = Date.now(), size = {}) {
+    this.width = size.width ?? WORLD.width;
+    this.height = size.height ?? WORLD.height;
     this.seed = seed >>> 0;
     this.randomState = this.seed || 1;
     this.month = 0;
@@ -33,6 +37,8 @@ export class World {
     this.households = [];
     this.peopleArchive = [];
     this.animals = [];
+    this.expeditions = [];
+    this.territory = {};
     this.feedUsedThisMonth = 0;
     this.logs = [];
     this.history = [];
@@ -50,9 +56,17 @@ export class World {
     this.farmWorkersThisMonth = 0;
     this.huntWorkersThisMonth = 0;
     this.extinct = new Set();
-    this.technology = { fire: false, tools: false, farming: false, husbandry: false };
-    this.cells = Array.from({ length: HEIGHT }, (_, y) => Array.from({ length: WIDTH }, (_, x) => this.makeCell(x, y)));
+    this.technology = { fire: false, tools: false, farming: false, husbandry: false, defense: false };
+    if (!Number.isInteger(this.width) || !Number.isInteger(this.height) || this.width < 32 || this.height < 24 || this.width > 384 || this.height > 288) throw new Error('World size must be within 32×24 and 384×288');
+    this.cells = Array.from({ length: this.height }, (_, y) => Array.from({ length: this.width }, (_, x) => this.makeCell(x, y)));
     this.seedLife();
+    this.village.id = ++this.id;
+    this.village.name = '初始聚落';
+    this.village.color = '#f2c77f';
+    this.village.camp = null;
+    this.village.knowledgeSummary = {};
+    this.settlements = [this.village];
+    for (const person of this.people) person.settlementId = this.village.id;
     this.log('第一批人來到島上。森林與草地已有野生動物。', 'origin');
     this.record();
     this.recordMonth();
@@ -63,10 +77,15 @@ export class World {
     return this.randomState / 4294967296;
   }
 
+  settlementOf(person) { return this.settlements.find(place => place.id === person.settlementId) || this.settlements[0]; }
+  residents(place) { return this.people.filter(person => person.settlementId === place.id); }
+  withSettlement(place, work) { const before = this.village; this.village = place; try { return work(); } finally { this.village = before; } }
+  allPens() { return this.settlements.flatMap(place => place.enclosures); }
+
   seedLife() {
-    const center = this.randomLand(c => c.terrain === 'grass' && distance(c, { x: WIDTH / 2, y: HEIGHT / 2 }) < 8) || this.randomLand();
+    const center = this.randomLand(c => c.terrain === 'grass' && distance(c, { x: this.width / 2, y: this.height / 2 }) < 8) || this.randomLand();
     center.settlement = 1;
-    this.village = { x: center.x, y: center.y, storage: [], houses: [], construction: [], fields: [], reservations: [], enclosures: [], penConstruction: [], wood: VILLAGE.initialWood, stone: VILLAGE.initialStone, thatch: 12, seeds: VILLAGE.initialSeeds, farmPlots: 0, soil: 85 };
+    this.village = { x: center.x, y: center.y, storage: [], houses: [], construction: [], fields: [], reservations: [], enclosures: [], penConstruction: [], defenseProjects: [], wood: VILLAGE.initialWood, stone: VILLAGE.initialStone, thatch: 12, seeds: VILLAGE.initialSeeds, farmPlots: 0, soil: 85 };
     for (let i = 0; i < VILLAGE.initialShelters; i++) {
       const site = this.findHouseSite();
       this.village.houses.push(this.makeHouse('thatch', site));
@@ -81,8 +100,10 @@ export class World {
     this.assignInitialHomes();
     for (const person of this.people) person.knownPeople = this.people.filter(other => other.id !== person.id).map(other => other.id);
     for (const [species, config] of Object.entries(SPECIES)) {
+      const initialCount = Math.round(config.initial * Math.min(3, Math.sqrt(this.width * this.height / (44 * 32))));
       let anchor = this.randomLand(c => c.terrain === 'grass' || c.terrain === 'forest');
-      for (let i = 0; i < config.initial; i++) {
+      for (let i = 0; i < initialCount; i++) {
+        if (i === 0 && (species === 'deer' || species === 'boar')) anchor = this.randomLand(c => (c.terrain === 'grass' || c.terrain === 'forest') && distance(c, center) < 9) || anchor;
         if (i && i % (species === 'wolf' ? WORLD.wolfPackSize : WORLD.animalHabitatGroupSize) === 0) anchor = this.randomLand(c => c.terrain === 'grass' || c.terrain === 'forest');
         const spot = this.nearestLand(anchor.x + Math.floor(this.rand() * 5) - 2, anchor.y + Math.floor(this.rand() * 5) - 2);
         this.animals.push(this.makeAnimal(species, spot.x, spot.y, config.maturity + Math.floor(this.rand() * WORLD.initialAnimalAgeMonthsRandom), i % 2 ? 'f' : 'm'));
@@ -95,12 +116,11 @@ export class World {
   get season() { return ['春', '夏', '秋', '冬'][Math.floor((this.month % WORLD.monthsPerYear) / (WORLD.monthsPerYear / 4))]; }
 
   stepDay() {
-    if (this.phase === 'day') { this.advanceDay(); this.advanceSocialDay(); this.phase = 'night'; }
+    if (this.phase === 'day') { this.advanceDay(); this.advanceSocialDay(); this.advanceExpeditionsDay(); this.phase = 'night'; }
     else {
       this.advanceNight(); this.day++;
       this.phase = 'day';
-      this.finishConstruction();
-      this.finishPenConstruction();
+      for (const place of this.settlements) this.withSettlement(place, () => { this.finishConstruction(); this.finishPenConstruction(); this.finishDefenseProjects(); });
       if (this.day >= DAY.daysPerMonth) { this.day = 0; this.advanceMonth(); }
     }
     return this;
@@ -125,10 +145,9 @@ export class World {
     if (oldWeather !== this.weather && ['storm', 'drought', 'cold'].includes(this.weather)) this.log(`天氣轉為${WEATHER[this.weather].name}，生態環境開始改變。`, 'weather');
     this.updateLand();
     if (this.weather === 'storm' && this.rand() < CLIMATE.lightningChanceDuringStorm) this.lightningFire();
-    this.updateCrops();
-    this.updateHouses();
-    this.updatePens();
-    this.updateStorage();
+    for (const place of this.settlements) this.withSettlement(place, () => { this.updateCrops(); this.updateHouses(); this.updatePens(); });
+    this.updateDefenses();
+    for (const place of this.settlements) this.withSettlement(place, () => this.updateStorage());
     this.updateAnimals();
     this.farmWorkersThisMonth = 0;
     this.huntWorkersThisMonth = 0;
@@ -136,7 +155,9 @@ export class World {
     this.shareKnowledge();
     this.refreshTechnology();
     this.spreadDisease();
-    this.updateVillage();
+    for (const place of this.settlements) this.withSettlement(place, () => this.updateVillage());
+    this.updateTerritory();
+    this.planExpeditions();
     if (this.foodWasteThisMonth >= 0.5) this.log(`${this.foodWasteThisMonth.toFixed(1)} 單位食物因腐敗或倉庫不足而損失。`, 'food');
     if (this.people.length && this.storedNutrition() < this.people.length * STORAGE.shortageNutritionPerPerson && this.month - this.lastShortageLog >= STORAGE.lowFoodLogCooldownMonths) {
       this.log('村落糧食不足；村民會優先狩獵或耕作，飢餓將影響健康與繁衍。', 'food');
@@ -153,7 +174,7 @@ export class World {
 }
 
 // The current model shares one state object; each system owns its methods and update phase.
-for (const system of [geographySystem, storageSystem, settlementSystem, environmentSystem, peopleSystem, ecologySystem, workSystem, knowledgeSystem, agricultureSystem, socialSystem, husbandrySystem, chronicleSystem]) {
+for (const system of [geographySystem, storageSystem, settlementSystem, environmentSystem, peopleSystem, ecologySystem, workSystem, knowledgeSystem, agricultureSystem, socialSystem, husbandrySystem, defenseSystem, frontierSystem, chronicleSystem]) {
   for (const [name, descriptor] of Object.entries(Object.getOwnPropertyDescriptors(system))) {
     if (Object.hasOwn(World.prototype, name)) throw new Error(`Duplicate world method: ${name}`);
     Object.defineProperty(World.prototype, name, descriptor);

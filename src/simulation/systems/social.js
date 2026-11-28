@@ -19,7 +19,7 @@ export const socialSystem = {
 
   occupants(houseId) { return this.people.filter(person => person.homeId === houseId).length; },
 
-  reservedBeds(houseId, exceptPersonId = null) { return this.village.reservations.filter(reservation => reservation.houseId === houseId && reservation.personId !== exceptPersonId).length; },
+  reservedBeds(houseId, exceptPersonId = null) { return (this.settlements?.flatMap(place => place.reservations) || this.village.reservations).filter(reservation => reservation.houseId === houseId && reservation.personId !== exceptPersonId).length; },
 
   availableBed(house, exceptPersonId = null) { return this.usableHouse(house) && this.occupants(house.id) + this.reservedBeds(house.id, exceptPersonId) < BUILDINGS[house.type].residents; },
 
@@ -146,8 +146,11 @@ export const socialSystem = {
   },
 
   advanceSocialDay() {
+    const primary = this.village;
     for (const person of this.people) {
       if (person.health <= 0) continue;
+      this.village = this.settlementOf(person);
+      if (person.expeditionId != null) { person.onExpedition = true; continue; }
       person.socialNeed = clamp(person.socialNeed + SOCIAL.dailyNeedGain, 0, 100);
       if (person.longTask && this.absoluteDay() > person.longTask.expiresDay) this.cancelLongTask(person, '會面或搬遷期限已到');
       if (!person.longTask && !person.plan) {
@@ -171,6 +174,7 @@ export const socialSystem = {
         person.task = task.type === 'meet' ? '前往會面地點' : '搬遷途中';
       } else if (task.type === 'relocate') this.finishRelocation(person);
     }
+    this.village = primary;
     for (let i = 0; i < this.people.length; i++) for (let j = i + 1; j < this.people.length; j++) {
       const a = this.people[i], b = this.people[j];
       if (a.health > 0 && b.health > 0 && distance(a, b) <= SOCIAL.contactRadius) this.recordContact(a, b);
@@ -179,7 +183,8 @@ export const socialSystem = {
 
   onPersonDeath(person) {
     this.peopleArchive.push({ id: person.id, sex: person.sex, bornMonth: this.month - person.age, diedMonth: this.month, motherId: person.motherId, fatherId: person.fatherId, partnerId: person.partnerId });
-    this.village.reservations = this.village.reservations.filter(item => item.personId !== person.id);
+    const place = this.settlementOf(person);
+    place.reservations = place.reservations.filter(item => item.personId !== person.id);
     if (person.longTask?.type === 'leadAnimal') this.cancelLongTask(person, '牽引者死亡');
     for (const other of this.people) {
       if (other.partnerId === person.id) other.partnerId = null;
