@@ -1,4 +1,4 @@
-import { WIDTH, HEIGHT, SPECIES } from './sim.js';
+import { WIDTH, HEIGHT, SPECIES } from '../simulation/World.js';
 
 const TILE = 20;
 const COLORS = { water: '#204c59', sand: '#c7b78c', grass: '#698e65', forest: '#3f7359', hill: '#738475' };

@@ -1,6 +1,7 @@
-import { World, SPECIES } from './sim.js';
+import { World, SPECIES } from '../simulation/World.js';
 import { renderWorld, renderChart, tileFromPointer } from './render.js';
-import { WORLD, TERRAIN, EVENTS, BUILDINGS } from './rules/index.js';
+import { WORLD, TERRAIN, EVENTS, BUILDINGS } from '../../rules/index.js';
+import { saveWorld, loadWorld } from '../simulation/persistence.js';
 
 const $ = id => document.getElementById(id);
 let world = new World();
@@ -143,6 +144,28 @@ $('downloadLog').addEventListener('click', () => {
   const link = document.createElement('a');
   link.href = url; link.download = `island-chronicle-year-${world.year}.json`; link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+});
+
+$('saveWorld').addEventListener('click', () => {
+  const url = URL.createObjectURL(new Blob([JSON.stringify(saveWorld(world))], { type: 'application/json' }));
+  const link = document.createElement('a');
+  link.href = url; link.download = `island-world-${world.seed}-month-${world.month}.json`; link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+});
+$('loadWorld').addEventListener('click', () => $('loadFile').click());
+$('loadFile').addEventListener('change', async event => {
+  const file = event.target.files?.[0];
+  if (!file) return;
+  try {
+    const restored = loadWorld(JSON.parse(await file.text()));
+    world = restored; selected = null; pendingEvent = null; accumulator = 0; visibleLogCount = 20;
+    document.querySelectorAll('.event-button').forEach(button => button.classList.remove('active'));
+    $('eventHint').textContent = '事件會影響食物、健康與繁衍。';
+    $('tileDetails').innerHTML = '<span class="empty-icon">⌖</span><p>選擇地圖上的一格，查看地形、植被與生命。</p>';
+    $('worldCanvas').classList.remove('aiming');
+    refresh();
+  } catch (error) { window.alert(`無法讀取存檔：${error.message}`); }
+  event.target.value = '';
 });
 
 $('helpBtn').addEventListener('click', () => $('helpDialog').showModal());

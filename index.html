@@ -38,7 +38,7 @@
       <section class="world-stage" aria-label="島嶼地圖">
         <div class="stage-toolbar"><div><span class="live-dot"></span><span id="stageTitle">正在觀察島嶼</span></div><span class="map-coordinate" id="coordinate">44 × 32 格</span></div>
         <div class="map-wrap"><canvas id="worldCanvas" aria-label="可點選的島嶼地圖"></canvas><div class="map-note" id="mapNote">點選島嶼地圖，查看當地生態</div></div>
-        <div class="stage-footer"><div class="time-controls"><button class="speed-button" data-speed="0" title="暫停">Ⅱ</button><button class="speed-button active" data-speed="1">1×</button><button class="speed-button" data-speed="4">4×</button><button class="speed-button" data-speed="12">12×</button></div><div class="stage-footer-right"><span>30 天 = 1 個月</span><button id="resetBtn" class="text-button">重建世界</button></div></div>
+        <div class="stage-footer"><div class="time-controls"><button class="speed-button" data-speed="0" title="暫停">Ⅱ</button><button class="speed-button active" data-speed="1">1×</button><button class="speed-button" data-speed="4">4×</button><button class="speed-button" data-speed="12">12×</button></div><div class="stage-footer-right"><span>30 天 = 1 個月</span><button id="saveWorld" class="text-button">儲存</button><button id="loadWorld" class="text-button">讀取</button><input id="loadFile" type="file" accept="application/json,.json" hidden><button id="resetBtn" class="text-button">重建世界</button></div></div>
       </section>
 
       <aside class="sidebar right-sidebar">
@@ -58,7 +58,7 @@
       </aside>
     </main>
   </div>
-  <dialog id="helpDialog" class="help-dialog"><div class="dialog-header"><div><span class="eyebrow">HOW TO PLAY</span><h2>觀察一座活著的島</h2></div><button id="closeHelp" class="icon-button" aria-label="關閉說明">×</button></div><p>白天與夜晚交替，30 天為一個月。村民白天工作、夜晚回自己的房子；遠行隊與無家者可能露宿。</p><ul><li>飢餓度從 0 到 100，越高越餓；生命值降到 0 就會死亡。寒夜和附近掠食者會威脅露宿者。</li><li>野果、茅草與石材在每格都有實際存量。野豬也會吃野果，採集隊可能空手而回。</li><li>採集物、穀物與肉的營養不同。食物會腐敗；村民須到自己的房子進食。</li><li>茅草屋、木屋、石屋所需材料與工期不同，也有不同的床位、保暖和倉庫容量。</li><li>選擇右側事件，再點地圖指定發生地點。島嶼紀錄可展開或下載完整資料。</li></ul><p class="dialog-note">完整參數與消長公式記錄在專案的 rules 資料夾。</p></dialog>
-  <script type="module" src="./app.js"></script>
+  <dialog id="helpDialog" class="help-dialog"><div class="dialog-header"><div><span class="eyebrow">HOW TO PLAY</span><h2>觀察一座活著的島</h2></div><button id="closeHelp" class="icon-button" aria-label="關閉說明">×</button></div><p>白天與夜晚交替，30 天為一個月。村民白天工作、夜晚回自己的房子；遠行隊與無家者可能露宿。</p><ul><li>飢餓度從 0 到 100，越高越餓；生命值降到 0 就會死亡。寒夜和附近掠食者會威脅露宿者。</li><li>野果、茅草與石材在每格都有實際存量。野豬也會吃野果，採集隊可能空手而回。</li><li>採集物、穀物與肉的營養不同。食物會腐敗；村民須到自己的房子進食。</li><li>茅草屋、木屋、石屋所需材料與工期不同，也有不同的床位、保暖和倉庫容量。</li><li>選擇右側事件，再點地圖指定發生地點。可用「儲存／讀取」接續世界，或下載完整事件紀錄。</li></ul><p class="dialog-note">完整參數與消長公式記錄在專案的 rules 資料夾。</p></dialog>
+  <script type="module" src="./src/ui/app.js"></script>
 </body>
 </html>

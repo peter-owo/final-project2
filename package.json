@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "node server.js",
-    "test": "node --test"
+    "test": "node --test",
+    "simulate": "node scripts/simulate.mjs"
   }
 }

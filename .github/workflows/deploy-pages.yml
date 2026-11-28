@@ -22,7 +22,8 @@ jobs:
       - name: Prepare static site
         run: |
           mkdir dist
-          cp index.html style.css app.js render.js sim.js dist/
+          cp index.html style.css sim.js dist/
+          cp -r src dist/
           cp -r rules dist/
       - uses: actions/upload-pages-artifact@v3
         with:

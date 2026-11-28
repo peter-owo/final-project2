@@ -4,7 +4,7 @@
 
 ## 遊玩
 
-執行 `npm run dev`，然後開啟 `http://localhost:4173`。模組腳本需要 HTTP 伺服器，不能直接以 `file://` 開啟。網站也可直接部署到 GitHub Pages。
+執行 `npm run dev`，然後開啟 `http://localhost:4173`。模組腳本需要 HTTP 伺服器，不能直接以 `file://` 開啟。網站也可直接部署到 GitHub Pages。畫面上的「儲存／讀取」使用完整世界存檔；「下載完整紀錄」只匯出歷史。
 
 ## 模擬規則
 
@@ -15,10 +15,23 @@
 - 村民可逐步發現火種、石器與耕作。這是第一版早期文明系統，後續可擴充派別、戰爭與高級文明。
 - 島嶼紀錄保留所有事件與每月統計，可從網頁下載完整 JSON。
 
-模擬核心在 `sim.js`，畫面繪製在 `render.js`，互動在 `app.js`。規則使用可重現的種子亂數，方便測試與調整。
+模擬核心在 `src/simulation/World.js`，系統分布於 `src/simulation/systems/`；畫面在 `src/ui/`。根目錄 `sim.js` 保留舊匯入路徑。規則使用可重現的種子亂數，存檔包含亂數狀態。
 
 所有可調整的生命、飢餓、建築、樹木、天氣、行動與災害數值集中在 [`rules/`](rules/README.md)。該文件也說明晝夜與每月更新順序、消長公式，以及模型參考資料。
+
+## 設計文件
+
+- [ARCHITECTURE.md](docs/ARCHITECTURE.md)：目前程式邊界、資料流與長期擴充方向。
+- [TIME_MODEL.md](docs/TIME_MODEL.md)：晝夜、月結算與執行順序。
+- [ROADMAP.md](docs/ROADMAP.md)：`add.txt` 構想的實作狀態與下一步驗收條件。
+- [VALIDATION.md](docs/VALIDATION.md)：不變條件、長期測試與模型限制。
+- [PERSISTENCE.md](docs/PERSISTENCE.md)：版本化世界存檔。
+- [DECISIONS.md](docs/DECISIONS.md)：平台與資料架構決策。
+- [DATA_CONTRACTS.md](docs/DATA_CONTRACTS.md)：實體、單位與下一版命令事件契約。
+- [REQUIREMENTS.md](docs/REQUIREMENTS.md)：`add.txt` 十項底層原則的實作對照。
 
 ## 測試
 
 `npm test`
+
+無畫面模擬：`npm run simulate -- --seed=42 --months=120`。
