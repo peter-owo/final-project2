@@ -11,8 +11,7 @@ export const WORLD = {
   wolfPackSize: 8,
   maximumPeople: 170,
   historyInterval: 3,
-  historyLimit: 120,
-  logLimit: 80
+  historyLimit: 120
 };
 
 export const TERRAIN = {
@@ -24,13 +23,10 @@ export const TERRAIN = {
 };
 
 export const VILLAGE = {
-  initialFood: 75,
   initialWood: 12,
   initialStone: 0,
   initialSeeds: 6,
   initialShelters: 2,
-  foodCapacity: 400,
-  monthlyFoodUsePerPerson: 0.18,
   peoplePerShelter: 8,
   buildWood: 18,
   buildWoodThreshold: 22,

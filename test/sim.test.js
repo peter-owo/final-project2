@@ -26,8 +26,8 @@ test('all living agents stay on land through decades of simulation', () => {
 test('famine and missing shelter stop human pregnancy', () => {
   const world = new World(7);
   for (let month = 0; month < 24; month++) {
-    world.village.food = 0;
-    world.village.shelter = 0;
+    world.village.storage = [];
+    world.village.houses = [];
     world.step();
   }
   assert.equal(world.people.filter(person => person.pregnant > 0).length, 0);

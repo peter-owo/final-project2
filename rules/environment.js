@@ -49,7 +49,7 @@ export const TREE = {
 };
 
 export const EVENTS = {
-  meteor: { name: '隕石', radius: 4, hazardMonths: 12, humanDamage: 82, animalDamage: 90 },
+  meteor: { name: '隕石', radius: 4, hazardMonths: 12, humanDamage: 82, animalDamage: 90, houseDamage: 120 },
   dinosaur: { name: '恐龍', count: 2, initialAge: 40 },
   plague: { name: '瘟疫', radius: 8, infectionChance: 0.5, durationMin: 7, durationRandom: 5 },
   fire: { name: '野火', radius: 3, hazardMonths: 4, plantsMultiplier: 0.15, plantLossPerMonth: 15, humanDamagePerMonth: 30, animalDamagePerMonth: 38 },

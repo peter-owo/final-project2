@@ -20,7 +20,7 @@
         <section class="panel world-panel">
           <div class="section-heading"><span class="eyebrow">WORLD STATUS</span><h2>世界狀態</h2></div>
           <div class="era-card"><div><span class="era-label">當前年代</span><strong id="era">原始聚落</strong></div><span class="era-symbol">◈</span></div>
-          <div class="world-facts"><div><span>紀年</span><strong id="date">第 1 年 · 春</strong></div><div><span>天氣與氣溫</span><strong id="weather">☀ 晴朗</strong></div><div><span>村落糧食</span><strong id="food">75</strong></div><div><span>木材 / 種子</span><strong id="materials">12 / 6</strong></div><div><span>農田</span><strong id="farmPlots">0</strong></div><div><span>島上樹木</span><strong id="treeCount">0</strong></div></div>
+          <div class="world-facts"><div><span>紀年</span><strong id="date">第 1 年 · 春</strong></div><div><span>天氣與氣溫</span><strong id="weather">☀ 晴朗</strong></div><div><span>倉庫存量</span><strong id="food">0 / 0</strong></div><div><span>採集 / 穀物 / 肉</span><strong id="foodTypes">0 / 0 / 0</strong></div><div><span>新鮮度</span><strong id="foodFreshness">0% / 0% / 0%</strong></div><div><span>房子</span><strong id="houses">2</strong></div><div><span>木材 / 種子</span><strong id="materials">12 / 6</strong></div><div><span>農田 / 土壤</span><strong id="farmPlots">0 / 85</strong></div><div><span>島上樹木</span><strong id="treeCount">0</strong></div></div><p class="event-hint">每份營養：採集 3 · 穀物 9 · 肉 24</p>
         </section>
         <section class="panel population-panel">
           <div class="section-heading"><span class="eyebrow">LIFE ON THE ISLAND</span><h2>島嶼生命</h2></div>
@@ -54,11 +54,11 @@
           </div><p class="event-hint" id="eventHint">事件會影響食物、健康與繁衍。</p>
         </section>
         <section class="panel details-panel"><div class="section-heading"><span class="eyebrow">FIELD NOTES</span><h2>觀察筆記</h2></div><div id="tileDetails" class="tile-details"><span class="empty-icon">⌖</span><p>選擇地圖上的一格，查看地形、植被與生命。</p></div></section>
-        <section class="panel history-panel"><div class="section-heading history-heading"><div><span class="eyebrow">CHRONICLE</span><h2>島嶼紀錄</h2></div><span class="history-badge">即時</span></div><ol id="eventLog" class="event-log"></ol></section>
+        <section class="panel history-panel"><div class="section-heading history-heading"><div><span class="eyebrow">CHRONICLE</span><h2>島嶼紀錄</h2></div><span class="history-badge" id="historyCount">0 件</span></div><ol id="eventLog" class="event-log"></ol><div class="history-actions"><button id="loadMoreLog" class="text-button">載入更多</button><button id="downloadLog" class="text-button">下載完整紀錄</button></div></section>
       </aside>
     </main>
   </div>
-  <dialog id="helpDialog" class="help-dialog"><div class="dialog-header"><div><span class="eyebrow">HOW TO PLAY</span><h2>觀察一座活著的島</h2></div><button id="closeHelp" class="icon-button" aria-label="關閉說明">×</button></div><p>時間每前進一個月，植物與樹木依水分生長；動物覓食、遷移與繁衍；人們採集、狩獵、砍樹、種樹與建屋。</p><ul><li>飢餓度從 0 到 100，越高越餓；生命值降到 0 就會死亡。</li><li>用底部的速度按鈕暫停或加快時間。</li><li>選擇右側事件，再點地圖指定發生地點。</li><li>點選地圖可觀察當地的樹木、環境與生命數值。</li></ul><p class="dialog-note">這是早期文明規則系統，完整參數記錄在專案的 rules 資料夾。</p></dialog>
+  <dialog id="helpDialog" class="help-dialog"><div class="dialog-header"><div><span class="eyebrow">HOW TO PLAY</span><h2>觀察一座活著的島</h2></div><button id="closeHelp" class="icon-button" aria-label="關閉說明">×</button></div><p>每前進一個月，植物與樹木依水分生長；動物覓食與繁衍；人們採集、狩獵、耕作、砍樹及建屋。</p><ul><li>飢餓度從 0 到 100，越高越餓；生命值降到 0 就會死亡。</li><li>採集物、穀物與肉的營養不同。食物存入房子的倉庫，會隨時間腐敗；村民必須回到房子才能進食。</li><li>房子越多，倉庫容量越大；房子受災倒塌會失去儲藏空間。</li><li>選擇右側事件，再點地圖指定發生地點。島嶼紀錄可展開或下載完整資料。</li></ul><p class="dialog-note">完整參數與消長公式記錄在專案的 rules 資料夾。</p></dialog>
   <script type="module" src="./app.js"></script>
 </body>
 </html>

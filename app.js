@@ -10,6 +10,7 @@ let pendingEvent = null;
 let lastFrame = performance.now();
 let accumulator = 0;
 let lastDraw = 0;
+let visibleLogCount = 20;
 const TICK_MS = 900;
 const eventLabels = { ...Object.fromEntries(Object.entries(EVENTS).map(([key, value]) => [key, value.name])), dinosaur: '放出恐龍' };
 
@@ -17,9 +18,12 @@ function updateStats() {
   const summary = world.summary();
   $('date').textContent = `第 ${summary.year} 年 · ${summary.season}`;
   $('weather').textContent = `${summary.weather.icon} ${summary.weather.name} · ${summary.temperature}°C`;
-  $('food').textContent = summary.food;
+  $('food').textContent = `${summary.food} / ${summary.foodCapacity}`;
+  $('foodTypes').textContent = `${summary.foodByType.berries} / ${summary.foodByType.grain} / ${summary.foodByType.meat}`;
+  $('foodFreshness').textContent = `${summary.foodFreshness.berries}% / ${summary.foodFreshness.grain}% / ${summary.foodFreshness.meat}%`;
+  $('houses').textContent = summary.houses;
   $('materials').textContent = `${summary.wood} / ${summary.seeds}`;
-  $('farmPlots').textContent = summary.farmPlots;
+  $('farmPlots').textContent = `${summary.farmPlots} / ${summary.soil}`;
   $('treeCount').textContent = summary.trees;
   $('era').textContent = summary.technology.farming ? '農耕聚落' : summary.technology.tools ? '石器時代' : summary.technology.fire ? '火種時代' : '原始聚落';
   $('humanCount').textContent = summary.people;
@@ -35,7 +39,9 @@ function updateStats() {
 
 function updateLog() {
   const log = $('eventLog');
-  log.replaceChildren(...world.logs.slice(0, 8).map(entry => {
+  $('historyCount').textContent = `${world.logs.length} 件 · ${world.monthlyRecords.length} 月`;
+  $('loadMoreLog').hidden = world.logs.length <= visibleLogCount;
+  log.replaceChildren(...world.logs.slice(0, visibleLogCount).map(entry => {
     const item = document.createElement('li');
     item.className = `log-${entry.type}`;
     const stamp = document.createElement('span');
@@ -70,6 +76,8 @@ function updateDetails() {
     add('當地行動', localPeople.map(person => person.task).slice(0, 3).join('、'));
   }
   add('動物', animals.join(' · ') || '無');
+  const house = world.village.houses.find(item => item.x === cell.x && item.y === cell.y);
+  if (house) add('房子', `生命 ${Math.round(house.health)} · 倉儲 ${world.storageCapacity() / world.village.houses.length}`);
   const localAnimals = world.animals.filter(animal => animal.x === cell.x && animal.y === cell.y);
   if (localAnimals.length) add('動物平均生命 / 飢餓', `${Math.round(localAnimals.reduce((sum, animal) => sum + animal.health, 0) / localAnimals.length)} / ${Math.round(localAnimals.reduce((sum, animal) => sum + animal.hunger, 0) / localAnimals.length)}`);
   if (cell.hazard) add('環境', { fire: '野火', flood: '淹水', crater: '隕石坑' }[cell.hazard]);
@@ -114,12 +122,20 @@ $('worldCanvas').addEventListener('pointermove', event => {
 $('worldCanvas').addEventListener('pointerleave', () => { $('coordinate').textContent = `${WORLD.width} × ${WORLD.height} 格`; });
 
 $('resetBtn').addEventListener('click', () => {
-  world = new World(); selected = null; pendingEvent = null; accumulator = 0;
+  world = new World(); selected = null; pendingEvent = null; accumulator = 0; visibleLogCount = 20;
   document.querySelectorAll('.event-button').forEach(button => button.classList.remove('active'));
   $('eventHint').textContent = '事件會影響食物、健康與繁衍。';
   $('tileDetails').innerHTML = '<span class="empty-icon">⌖</span><p>選擇地圖上的一格，查看地形、植被與生命。</p>';
   $('worldCanvas').classList.remove('aiming');
   refresh();
+});
+
+$('loadMoreLog').addEventListener('click', () => { visibleLogCount += 50; updateLog(); });
+$('downloadLog').addEventListener('click', () => {
+  const url = URL.createObjectURL(new Blob([JSON.stringify(world.exportChronicle(), null, 2)], { type: 'application/json' }));
+  const link = document.createElement('a');
+  link.href = url; link.download = `island-chronicle-year-${world.year}.json`; link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 });
 
 $('helpBtn').addEventListener('click', () => $('helpDialog').showModal());

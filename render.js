@@ -65,6 +65,18 @@ export function renderWorld(canvas, world, selected = null, aim = false) {
       if (cell.hazard === 'fire') { ctx.fillStyle = '#ffd57d'; ctx.beginPath(); ctx.arc(x + 10, y + 10, 3, 0, Math.PI * 2); ctx.fill(); }
     }
   }
+  for (const house of world.village.houses) {
+    const x = house.x * TILE, y = house.y * TILE;
+    ctx.fillStyle = house.health < 40 ? '#695f58' : '#e1bd82';
+    ctx.fillRect(x + 3, y + 7, 14, 11);
+    ctx.fillStyle = house.health < 40 ? '#574b48' : '#9a5d48';
+    ctx.fillRect(x + 5, y + 4, 10, 3);
+    ctx.fillRect(x + 7, y + 2, 6, 2);
+    ctx.fillStyle = '#503f35';
+    ctx.fillRect(x + 9, y + 12, 4, 6);
+    ctx.fillStyle = '#f5e2a8';
+    ctx.fillRect(x + 5, y + 11, 2, 3);
+  }
   const villageX = world.village.x * TILE, villageY = world.village.y * TILE;
   ctx.fillStyle = 'rgba(251,224,154,.23)';
   ctx.beginPath(); ctx.arc(villageX + 10, villageY + 10, 27, 0, Math.PI * 2); ctx.fill();

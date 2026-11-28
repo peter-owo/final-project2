@@ -15,15 +15,18 @@ test('work increases hunger while eating stored food reduces it', () => {
   assert.ok(world.village.wood > woodBefore);
   assert.equal(treeCell.tree.health, treeHealthBefore - ACTIONS.chopTree.treeDamage);
 
-  person.x = world.village.x;
-  person.y = world.village.y;
+  const house = world.village.houses[0];
+  person.x = house.x;
+  person.y = house.y;
   person.hunger = 80;
   world.people = [person];
   world.animals = [];
-  world.village.food = 100;
+  world.village.storage = [];
+  world.storeFood('meat', 5);
+  const storedBefore = world.totalFood();
   world.updatePeople();
   assert.ok(person.hunger < 80);
-  assert.ok(world.village.food < 100);
+  assert.ok(world.totalFood() < storedBefore);
 });
 
 test('planting consumes seeds and the new tree grows with water', () => {
@@ -86,17 +89,17 @@ test('farm work costs hunger and rain yields more food than drought', () => {
   world.technology.farming = true;
   world.village.farmPlots = 1;
   world.getCell(person.x, person.y).moisture = 70;
-  world.village.food = 0;
+  world.village.storage = [];
   world.weather = 'rain';
   assert.equal(world.farm(person), true);
-  const rainyHarvest = world.village.food;
+  const rainyHarvest = world.foodByType().grain;
   assert.equal(person.hunger, 10 + ACTIONS.farm.hungerCost);
   assert.equal(world.farm(person), false, 'a plot supports one worker per month');
   world.farmWorkersThisMonth = 0;
-  world.village.food = 0;
+  world.village.storage = [];
   world.weather = 'drought';
   assert.equal(world.farm(person), true);
-  assert.ok(world.village.food < rainyHarvest);
+  assert.ok(world.foodByType().grain < rainyHarvest);
 });
 
 test('building and expanding farms consume labor and materials', () => {
@@ -106,10 +109,10 @@ test('building and expanding farms consume labor and materials', () => {
   person.y = world.village.y;
   person.hunger = 10;
   world.village.wood = 80;
-  world.village.shelter = 1;
+  world.village.houses = world.village.houses.slice(0, 1);
   const woodBefore = world.village.wood;
   assert.equal(world.buildShelter(person), true);
-  assert.equal(world.village.shelter, 2);
+  assert.equal(world.village.houses.length, 2);
   assert.ok(world.village.wood < woodBefore);
   assert.equal(person.hunger, 10 + ACTIONS.buildShelter.hungerCost);
 
@@ -122,4 +125,94 @@ test('building and expanding farms consume labor and materials', () => {
   assert.ok(world.village.wood < materials.wood);
   assert.ok(world.village.seeds < materials.seeds);
   assert.equal(person.hunger, 10 + ACTIONS.buildShelter.hungerCost + ACTIONS.openFarmPlot.hungerCost);
+});
+
+test('house count controls warehouse capacity and overflow is discarded', () => {
+  const world = new World(12);
+  const originalCapacity = world.storageCapacity();
+  world.village.storage = [];
+  assert.equal(world.storeFood('grain', originalCapacity + 20), originalCapacity);
+  assert.equal(world.totalFood(), originalCapacity);
+  world.village.houses.pop();
+  world.enforceStorageCapacity();
+  assert.equal(world.totalFood(), world.storageCapacity());
+  assert.ok(world.storageCapacity() < originalCapacity);
+});
+
+test('meteor can destroy a house and reduce available food storage', () => {
+  const world = new World(24);
+  const house = world.village.houses[0];
+  const capacity = world.storageCapacity();
+  world.people = [];
+  world.trigger('meteor', { x: house.x, y: house.y });
+  world.updateHouses();
+  assert.ok(world.storageCapacity() < capacity);
+  assert.ok(world.totalFood() <= world.storageCapacity());
+  assert.ok(world.logs.some(entry => entry.message.includes('房子倒塌')));
+});
+
+test('meat nourishes far more than gathered food and eating requires a house', () => {
+  const world = new World(17);
+  const person = world.people[0];
+  world.village.storage = [];
+  world.storeFood('berries', 1);
+  const remote = world.randomLand(cell => world.village.houses.every(house => Math.abs(house.x - cell.x) + Math.abs(house.y - cell.y) > 2));
+  person.x = remote.x; person.y = remote.y; person.hunger = 80;
+  assert.equal(world.eatStoredFood(person), 0);
+  const house = world.village.houses[0];
+  person.x = house.x; person.y = house.y;
+  const berries = world.eatStoredFood(person);
+  world.village.storage = [];
+  world.storeFood('meat', 1);
+  person.hunger = 80;
+  const meat = world.eatStoredFood(person);
+  assert.ok(meat > berries * 5);
+});
+
+test('freshness declines and gathered food spoils before grain', () => {
+  const world = new World(18);
+  world.village.storage = [];
+  world.storeFood('berries', 2);
+  world.storeFood('grain', 2);
+  for (let i = 0; i < 3; i++) world.updateStorage();
+  assert.equal(world.foodByType().berries, 0);
+  assert.equal(world.foodByType().grain, 2);
+  assert.ok(world.foodWasteThisMonth > 0);
+});
+
+test('foraging alone cannot maintain a tribe without prey or farming', () => {
+  const world = new World(7);
+  world.animals = [];
+  world.village.storage = [];
+  const initialPopulation = world.people.length;
+  for (let month = 0; month < 16; month++) world.step();
+  assert.ok(world.people.length < initialPopulation);
+  assert.equal(world.foodByType().meat, 0);
+  assert.ok(world.monthlyRecords.length >= 17);
+});
+
+test('a mature society shrinks after every animal disappears', () => {
+  const world = new World(7);
+  for (let month = 0; month < 480; month++) world.step();
+  const before = world.people.length;
+  assert.ok(before > 100);
+  world.animals = [];
+  for (let month = 0; month < 240; month++) world.step();
+  assert.ok(world.people.length < before);
+  assert.equal(world.foodByType().meat, 0);
+  assert.ok(world.totalFood() <= world.storageCapacity());
+});
+
+test('chronicle retains every event and every monthly snapshot', () => {
+  const world = new World(30);
+  for (let i = 0; i < 120; i++) world.log(`事件 ${i}`, 'test');
+  for (let i = 0; i < 24; i++) world.step();
+  const chronicle = world.exportChronicle();
+  assert.equal(chronicle.events.length, world.logs.length);
+  assert.ok(chronicle.events.length > 80);
+  assert.equal(chronicle.months.length, 25);
+  assert.equal(chronicle.months.at(-1).month, 24);
+  assert.ok(chronicle.months.every(month => month.food <= month.foodCapacity));
+  assert.ok('animalBirths' in chronicle.months.at(-1));
+  assert.ok('lostFood' in chronicle.months.at(-1));
 });
