@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#152b32" />
+  <meta name="description" content="在一座島上觀察人類與生態的演變，並以天氣和天災改變世界。" />
+  <title>島嶼紀事 | 文明模擬器</title>
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand"><span class="brand-mark">✦</span><div><span class="eyebrow">LIVING WORLD SIMULATOR</span><h1>島嶼紀事</h1></div></div>
+      <div class="top-actions"><span class="edition">原始世界 · 第一章</span><button id="helpBtn" class="icon-button" aria-label="遊戲說明" title="遊戲說明">?</button></div>
+    </header>
+
+    <main class="layout">
+      <aside class="sidebar left-sidebar">
+        <section class="panel world-panel">
+          <div class="section-heading"><span class="eyebrow">WORLD STATUS</span><h2>世界狀態</h2></div>
+          <div class="era-card"><div><span class="era-label">當前年代</span><strong id="era">原始聚落</strong></div><span class="era-symbol">◈</span></div>
+          <div class="world-facts"><div><span>紀年</span><strong id="date">第 1 年 · 春</strong></div><div><span>天氣</span><strong id="weather">☀ 晴朗</strong></div><div><span>村落糧食</span><strong id="food">75</strong></div></div>
+        </section>
+        <section class="panel population-panel">
+          <div class="section-heading"><span class="eyebrow">LIFE ON THE ISLAND</span><h2>島嶼生命</h2></div>
+          <div class="population-row human-row"><span class="creature-symbol human-symbol">♟</span><span class="creature-name">人類<small>聚落居民</small></span><strong id="humanCount">16</strong></div>
+          <div class="population-row"><span class="creature-symbol deer-symbol">◆</span><span class="creature-name">鹿<small>草食動物</small></span><strong id="deerCount">42</strong></div>
+          <div class="population-row"><span class="creature-symbol boar-symbol">●</span><span class="creature-name">野豬<small>雜食動物</small></span><strong id="boarCount">24</strong></div>
+          <div class="population-row"><span class="creature-symbol wolf-symbol">▲</span><span class="creature-name">狼<small>掠食動物</small></span><strong id="wolfCount">4</strong></div>
+          <div class="population-row dinosaur-row" id="dinosaurRow" hidden><span class="creature-symbol dinosaur-symbol">✦</span><span class="creature-name">恐龍<small>外來掠食者</small></span><strong id="dinosaurCount">0</strong></div>
+          <div class="life-foot"><span>新生 <b id="births">0</b></span><span>死亡 <b id="deaths">0</b></span></div>
+        </section>
+        <section class="panel chart-panel"><div class="section-heading"><span class="eyebrow">POPULATION HISTORY</span><h2>族群趨勢</h2></div><canvas id="chart" aria-label="人類與動物人口變化折線圖"></canvas><div class="chart-legend"><span class="legend-human">人類</span><span class="legend-deer">鹿</span><span class="legend-boar">野豬</span><span class="legend-wolf">狼</span></div></section>
+      </aside>
+
+      <section class="world-stage" aria-label="島嶼地圖">
+        <div class="stage-toolbar"><div><span class="live-dot"></span><span id="stageTitle">正在觀察島嶼</span></div><span class="map-coordinate" id="coordinate">44 × 32 格</span></div>
+        <div class="map-wrap"><canvas id="worldCanvas" aria-label="可點選的島嶼地圖"></canvas><div class="map-note" id="mapNote">點選島嶼地圖，查看當地生態</div></div>
+        <div class="stage-footer"><div class="time-controls"><button class="speed-button" data-speed="0" title="暫停">Ⅱ</button><button class="speed-button active" data-speed="1">1×</button><button class="speed-button" data-speed="4">4×</button><button class="speed-button" data-speed="12">12×</button></div><div class="stage-footer-right"><span>1 次更新 = 1 個月</span><button id="resetBtn" class="text-button">重建世界</button></div></div>
+      </section>
+
+      <aside class="sidebar right-sidebar">
+        <section class="panel intervention-panel"><div class="section-heading"><span class="eyebrow">ACT AS A GOD</span><h2>神明的干預</h2><p>選一種事件，再點選島上的位置。</p></div>
+          <div class="event-grid">
+            <button class="event-button" data-event="meteor"><span class="event-icon meteor">✹</span><span>隕石</span></button>
+            <button class="event-button" data-event="dinosaur"><span class="event-icon dinosaur">✦</span><span>放出恐龍</span></button>
+            <button class="event-button" data-event="plague"><span class="event-icon plague">✳</span><span>瘟疫</span></button>
+            <button class="event-button" data-event="fire"><span class="event-icon fire">♨</span><span>野火</span></button>
+            <button class="event-button" data-event="flood"><span class="event-icon flood">≋</span><span>洪水</span></button>
+            <button class="event-button" data-event="drought"><span class="event-icon drought">☼</span><span>乾旱</span></button>
+            <button class="event-button full-event" data-event="storm"><span class="event-icon storm">☁</span><span>暴風雨</span></button>
+          </div><p class="event-hint" id="eventHint">事件會影響食物、健康與繁衍。</p>
+        </section>
+        <section class="panel details-panel"><div class="section-heading"><span class="eyebrow">FIELD NOTES</span><h2>觀察筆記</h2></div><div id="tileDetails" class="tile-details"><span class="empty-icon">⌖</span><p>選擇地圖上的一格，查看地形、植被與生命。</p></div></section>
+        <section class="panel history-panel"><div class="section-heading history-heading"><div><span class="eyebrow">CHRONICLE</span><h2>島嶼紀錄</h2></div><span class="history-badge">即時</span></div><ol id="eventLog" class="event-log"></ol></section>
+      </aside>
+    </main>
+  </div>
+  <dialog id="helpDialog" class="help-dialog"><div class="dialog-header"><div><span class="eyebrow">HOW TO PLAY</span><h2>觀察一座活著的島</h2></div><button id="closeHelp" class="icon-button" aria-label="關閉說明">×</button></div><p>時間每前進一個月，植物會依天氣與水分生長；動物尋找食物、遷移與繁衍；人們採集資源、建造住處，也可能因疾病或災害死亡。</p><ul><li>用底部的速度按鈕暫停或加快時間。</li><li>選擇右側事件，再點地圖指定發生地點。</li><li>點選地圖可觀察當地環境與生命。</li><li>左側族群趨勢與右側紀錄會顯示世界的變化。</li></ul><p class="dialog-note">這是第一版原始文明模擬。人口與生態會依規則演變，文明目前可發展到火種、石器與耕作。</p></dialog>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
