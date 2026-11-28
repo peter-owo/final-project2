@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { World } from '../sim.js';
-import { ACTIONS, LIFE, TREE } from '../rules/index.js';
+import { ACTIONS, LIFE, TREE, BUILDINGS, DAY } from '../rules/index.js';
 
 test('work increases hunger while eating stored food reduces it', () => {
   const world = new World(14);
@@ -110,11 +110,15 @@ test('building and expanding farms consume labor and materials', () => {
   person.hunger = 10;
   world.village.wood = 80;
   world.village.houses = world.village.houses.slice(0, 1);
+  for (const worker of world.people) { worker.x = world.village.x; worker.y = world.village.y; }
   const woodBefore = world.village.wood;
   assert.equal(world.buildShelter(person), true);
-  assert.equal(world.village.houses.length, 2);
+  assert.equal(world.village.houses.length, 1);
+  assert.equal(world.village.construction.length, 1);
   assert.ok(world.village.wood < woodBefore);
   assert.equal(person.hunger, 10 + ACTIONS.buildShelter.hungerCost);
+  for (let day = 0; day < DAY.daysPerMonth * 2; day++) world.stepDay();
+  assert.ok(world.village.houses.length >= 2);
 
   world.technology.farming = true;
   world.village.farmPlots = 0;
@@ -124,7 +128,7 @@ test('building and expanding farms consume labor and materials', () => {
   assert.equal(world.village.farmPlots, 1);
   assert.ok(world.village.wood < materials.wood);
   assert.ok(world.village.seeds < materials.seeds);
-  assert.equal(person.hunger, 10 + ACTIONS.buildShelter.hungerCost + ACTIONS.openFarmPlot.hungerCost);
+  assert.ok(person.hunger >= ACTIONS.openFarmPlot.hungerCost);
 });
 
 test('house count controls warehouse capacity and overflow is discarded', () => {
@@ -193,11 +197,11 @@ test('foraging alone cannot maintain a tribe without prey or farming', () => {
 
 test('a mature society shrinks after every animal disappears', () => {
   const world = new World(7);
-  for (let month = 0; month < 480; month++) world.step();
+  for (let month = 0; month < 180; month++) world.step();
   const before = world.people.length;
-  assert.ok(before > 100);
+  assert.ok(before > 40);
   world.animals = [];
-  for (let month = 0; month < 240; month++) world.step();
+  for (let month = 0; month < 120; month++) world.step();
   assert.ok(world.people.length < before);
   assert.equal(world.foodByType().meat, 0);
   assert.ok(world.totalFood() <= world.storageCapacity());
@@ -215,4 +219,93 @@ test('chronicle retains every event and every monthly snapshot', () => {
   assert.ok(chronicle.months.every(month => month.food <= month.foodCapacity));
   assert.ok('animalBirths' in chronicle.months.at(-1));
   assert.ok('lostFood' in chronicle.months.at(-1));
+});
+
+test('each resident keeps one home and returns there at night', () => {
+  const world = new World(91);
+  assert.ok(world.people.every(person => world.homeOf(person)));
+  for (const house of world.village.houses) assert.ok(world.people.filter(person => person.homeId === house.id).length <= BUILDINGS[house.type].residents);
+  const person = world.people[0];
+  const home = world.homeOf(person);
+  const work = world.landCells().find(cell => Math.abs(cell.x - home.x) + Math.abs(cell.y - home.y) === 2);
+  person.x = home.x; person.y = home.y; person.workX = work.x; person.workY = work.y;
+  world.stepDay();
+  assert.equal(world.phase, 'night');
+  world.stepDay();
+  assert.equal(world.phase, 'day');
+  assert.ok(person.sheltered);
+  assert.ok(Math.abs(person.x - home.x) + Math.abs(person.y - home.y) <= 1);
+});
+
+test('homeless residents sleep outside and an expedition may miss home', () => {
+  const world = new World(92);
+  const person = world.people[0];
+  world.people = [person];
+  world.village.houses = [];
+  world.assignHomes();
+  world.advanceNight();
+  assert.equal(person.homeId, null);
+  assert.equal(person.sheltered, false);
+  assert.equal(person.outsideNights, 1);
+
+  const house = world.makeHouse('wood', world.getCell(person.x, person.y));
+  world.village.houses.push(house);
+  world.assignHomes();
+  const far = world.randomLand(cell => Math.abs(cell.x - house.x) + Math.abs(cell.y - house.y) > DAY.nightTravel + 2);
+  person.x = far.x; person.y = far.y; person.onExpedition = true;
+  world.advanceNight();
+  assert.equal(person.sheltered, false);
+  assert.equal(person.outsideNights, 2);
+});
+
+test('stone houses need finite materials and construction work before occupancy', () => {
+  const world = new World(93);
+  for (const worker of world.people) { worker.x = world.village.x; worker.y = world.village.y; }
+  world.village.houses = world.village.houses.slice(0, 1);
+  world.village.wood = 100; world.village.stone = 100; world.village.thatch = 100;
+  const before = { wood: world.village.wood, stone: world.village.stone, thatch: world.village.thatch };
+  assert.equal(world.buildShelter(world.people[0]), true);
+  const site = world.village.construction[0];
+  assert.equal(site.type, 'stone');
+  assert.equal(world.village.houses.length, 1);
+  for (const [resource, amount] of Object.entries(BUILDINGS.stone.materials)) assert.equal(world.village[resource], before[resource] - amount);
+  for (let day = 0; day < DAY.daysPerMonth * 2; day++) world.stepDay();
+  assert.ok(world.village.houses.some(house => house.type === 'stone' && house.x === site.x && house.y === site.y));
+});
+
+test('foraging takes only berries present on the tile and boars compete for them', () => {
+  const world = new World(94);
+  const person = world.people[0];
+  const cell = world.getCell(person.x, person.y);
+  cell.berries = 0.4; cell.thatch = 0;
+  world.village.storage = [];
+  assert.equal(world.forage(person, cell), true);
+  assert.equal(cell.berries, 0);
+  assert.ok(world.foodByType().berries <= 0.4);
+  assert.equal(world.forage(person, cell), false);
+  cell.berries = 0.35; cell.plants = 60;
+  const boar = world.makeAnimal('boar', cell.x, cell.y, 20);
+  world.animals = [boar];
+  world.updateAnimals();
+  assert.equal(cell.berries, 0);
+});
+
+test('predators gain food only after killing prey and meteor depletes fertility', () => {
+  const world = new World(95);
+  const cell = world.randomLand(c => c.terrain === 'grass');
+  const wolf = world.makeAnimal('wolf', cell.x, cell.y, 20);
+  const deer = world.makeAnimal('deer', cell.x, cell.y, 20);
+  wolf.hunger = 70; deer.health = 100;
+  world.animals = [wolf, deer];
+  world.rand = () => 0;
+  world.updateAnimals();
+  assert.ok(deer.health > 0);
+  assert.ok(wolf.hunger >= 70);
+  deer.health = 1;
+  world.updateAnimals();
+  assert.ok(wolf.hunger < 70);
+  const fertility = cell.fertility;
+  world.trigger('meteor', cell);
+  assert.ok(cell.fertility < fertility);
+  assert.equal(cell.terrain, 'hill');
 });

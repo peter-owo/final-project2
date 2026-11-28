@@ -3,3 +3,4 @@ export { LIFE, HUMAN, ANIMAL, SPECIES } from './life.js';
 export { WEATHER, CLIMATE, PLANTS, TREE, EVENTS } from './environment.js';
 export { ACTIONS, TECHNOLOGY } from './actions.js';
 export { FOOD, STORAGE, HOUSE } from './food.js';
+export { BUILDINGS, DAY } from './buildings.js';

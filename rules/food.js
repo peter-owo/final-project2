@@ -6,7 +6,6 @@ export const FOOD = {
 };
 
 export const STORAGE = {
-  capacityPerHouse: 18,
   initialBerries: 12,
   initialMeat: 18,
   discardBelowFreshness: 10,
@@ -23,11 +22,9 @@ export const STORAGE = {
 };
 
 export const HOUSE = {
-  maximumHealth: 100,
-  monthlyWear: 0.04,
   fireDamagePerMonth: 30,
   floodDamagePerMonth: 18,
-  repairBelowHealth: 55,
+  repairBelowFraction: 0.55,
   repairHealth: 40,
   repairWood: 5,
   repairHunger: 6,

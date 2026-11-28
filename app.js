@@ -1,6 +1,6 @@
 import { World, SPECIES } from './sim.js';
 import { renderWorld, renderChart, tileFromPointer } from './render.js';
-import { WORLD, TERRAIN, EVENTS } from './rules/index.js';
+import { WORLD, TERRAIN, EVENTS, BUILDINGS } from './rules/index.js';
 
 const $ = id => document.getElementById(id);
 let world = new World();
@@ -11,18 +11,22 @@ let lastFrame = performance.now();
 let accumulator = 0;
 let lastDraw = 0;
 let visibleLogCount = 20;
-const TICK_MS = 900;
+const TICK_MS = 80;
 const eventLabels = { ...Object.fromEntries(Object.entries(EVENTS).map(([key, value]) => [key, value.name])), dinosaur: '放出恐龍' };
 
 function updateStats() {
   const summary = world.summary();
-  $('date').textContent = `第 ${summary.year} 年 · ${summary.season}`;
+  $('date').textContent = `第 ${summary.year} 年 · ${summary.season} · 第 ${summary.day} 天`;
   $('weather').textContent = `${summary.weather.icon} ${summary.weather.name} · ${summary.temperature}°C`;
   $('food').textContent = `${summary.food} / ${summary.foodCapacity}`;
   $('foodTypes').textContent = `${summary.foodByType.berries} / ${summary.foodByType.grain} / ${summary.foodByType.meat}`;
   $('foodFreshness').textContent = `${summary.foodFreshness.berries}% / ${summary.foodFreshness.grain}% / ${summary.foodFreshness.meat}%`;
-  $('houses').textContent = summary.houses;
+  $('houses').textContent = `${summary.houses}（${summary.houseTypes.thatch} / ${summary.houseTypes.wood} / ${summary.houseTypes.stone}）`;
+  $('housing').textContent = `${summary.people - summary.homeless} / ${summary.housingCapacity} · 露宿 ${summary.homeless}`;
+  $('building').textContent = summary.construction;
   $('materials').textContent = `${summary.wood} / ${summary.seeds}`;
+  $('buildingMaterials').textContent = `${summary.thatch} / ${summary.stone}`;
+  $('wildFood').textContent = `${summary.berries} / ${summary.fertility}%`;
   $('farmPlots').textContent = `${summary.farmPlots} / ${summary.soil}`;
   $('treeCount').textContent = summary.trees;
   $('era').textContent = summary.technology.farming ? '農耕聚落' : summary.technology.tools ? '石器時代' : summary.technology.fire ? '火種時代' : '原始聚落';
@@ -33,7 +37,7 @@ function updateStats() {
   $('deaths').textContent = summary.deaths;
   $('averageHealth').textContent = summary.humanHealth;
   $('averageHunger').textContent = summary.humanHunger;
-  $('stageTitle').textContent = pendingEvent ? `選擇${eventLabels[pendingEvent]}的發生位置` : speed ? '正在觀察島嶼' : '時間已暫停';
+  $('stageTitle').textContent = pendingEvent ? `選擇${eventLabels[pendingEvent]}的發生位置` : speed ? `${summary.phase === 'night' ? '夜晚：村民返家休息' : '白天：村民外出工作'} · 第 ${summary.day} 天` : '時間已暫停';
   renderChart($('chart'), world.history);
 }
 
@@ -45,7 +49,7 @@ function updateLog() {
     const item = document.createElement('li');
     item.className = `log-${entry.type}`;
     const stamp = document.createElement('span');
-    stamp.textContent = `第 ${Math.floor(entry.month / WORLD.monthsPerYear) + 1} 年 · ${['春', '夏', '秋', '冬'][Math.floor((entry.month % WORLD.monthsPerYear) / (WORLD.monthsPerYear / 4))]}`;
+    stamp.textContent = `第 ${Math.floor(entry.month / WORLD.monthsPerYear) + 1} 年 · ${['春', '夏', '秋', '冬'][Math.floor((entry.month % WORLD.monthsPerYear) / (WORLD.monthsPerYear / 4))]} · 第 ${entry.day || 1} 天`;
     const message = document.createElement('p');
     message.textContent = entry.message;
     item.append(stamp, message);
@@ -67,6 +71,7 @@ function updateDetails() {
   details.append(heading);
   if (cell.terrain === 'water') { const note = document.createElement('p'); note.textContent = '海水環繞島嶼，陸地生命無法在這裡定居。'; details.append(note); return; }
   add('植被', `${Math.round(cell.plants)} / ${Math.round(cell.fertility * 100)}`);
+  add('野果 / 茅草 / 石材', `${cell.berries.toFixed(1)} / ${cell.thatch.toFixed(1)} / ${cell.stoneDeposit}`);
   add('水分', `${Math.round(cell.moisture)}%`);
   add('樹木', cell.tree ? `${Math.round(cell.tree.age)} 月 · 生命 ${Math.round(cell.tree.health)} · 大小 ${Math.round(cell.tree.size)}` : '無');
   add('人類', `${localPeople.length} 人`);
@@ -77,7 +82,9 @@ function updateDetails() {
   }
   add('動物', animals.join(' · ') || '無');
   const house = world.village.houses.find(item => item.x === cell.x && item.y === cell.y);
-  if (house) add('房子', `生命 ${Math.round(house.health)} · 倉儲 ${world.storageCapacity() / world.village.houses.length}`);
+  if (house) add('房子', `${BUILDINGS[house.type].name} · 生命 ${Math.round(house.health)} · 住戶 ${world.people.filter(person => person.homeId === house.id).length}/${BUILDINGS[house.type].residents} · 倉庫 ${BUILDINGS[house.type].storage}`);
+  const construction = world.village.construction.find(site => site.x === cell.x && site.y === cell.y);
+  if (construction) add('施工', `${BUILDINGS[construction.type].name} · ${construction.progress}/${BUILDINGS[construction.type].work} 工日`);
   const localAnimals = world.animals.filter(animal => animal.x === cell.x && animal.y === cell.y);
   if (localAnimals.length) add('動物平均生命 / 飢餓', `${Math.round(localAnimals.reduce((sum, animal) => sum + animal.health, 0) / localAnimals.length)} / ${Math.round(localAnimals.reduce((sum, animal) => sum + animal.hunger, 0) / localAnimals.length)}`);
   if (cell.hazard) add('環境', { fire: '野火', flood: '淹水', crater: '隕石坑' }[cell.hazard]);
@@ -148,7 +155,7 @@ function animate(now) {
   if (speed) {
     accumulator += delta * speed;
     let steps = 0;
-    while (accumulator >= TICK_MS && steps < 12) { world.step(); accumulator -= TICK_MS; steps++; }
+    while (accumulator >= TICK_MS && steps < 12) { world.stepDay(); accumulator -= TICK_MS; steps++; }
     if (steps) { updateStats(); updateLog(); updateDetails(); }
   }
   if (now - lastDraw > 80) { renderWorld($('worldCanvas'), world, selected, !!pendingEvent); lastDraw = now; }

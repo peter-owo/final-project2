@@ -33,6 +33,7 @@ export function renderWorld(canvas, world, selected = null, aim = false) {
     }
     ctx.fillStyle = COLORS[cell.terrain];
     ctx.fillRect(x, y, TILE + 0.5, TILE + 0.5);
+    if (cell.fertility < 0.35) { ctx.fillStyle = `rgba(92,75,55,${(0.35 - cell.fertility) * 0.9})`; ctx.fillRect(x, y, TILE, TILE); }
     if (cell.terrain === 'sand') {
       ctx.fillStyle = 'rgba(255,245,203,.15)';
       ctx.fillRect(x + 3, y + 3, 2, 2);
@@ -45,6 +46,8 @@ export function renderWorld(canvas, world, selected = null, aim = false) {
         const py = y + 4 + ((cell.x * 3 + cell.y * 11 + i * 8) % 12);
         ctx.fillRect(px, py, 2, 3);
       }
+      if (cell.berries >= 1) { ctx.fillStyle = '#c87957'; ctx.fillRect(x + 4, y + 12, 2, 2); }
+      if (cell.thatch >= 4) { ctx.fillStyle = '#d6bd77'; ctx.fillRect(x + 15, y + 8, 1, 5); }
     }
     if (cell.tree) {
       const canopy = cell.tree.size >= 55 ? 12 : cell.tree.size >= 25 ? 8 : 5;
@@ -67,15 +70,20 @@ export function renderWorld(canvas, world, selected = null, aim = false) {
   }
   for (const house of world.village.houses) {
     const x = house.x * TILE, y = house.y * TILE;
-    ctx.fillStyle = house.health < 40 ? '#695f58' : '#e1bd82';
+    ctx.fillStyle = house.health < 40 ? '#695f58' : { thatch: '#dfbe81', wood: '#a67854', stone: '#b8b9ac' }[house.type];
     ctx.fillRect(x + 3, y + 7, 14, 11);
-    ctx.fillStyle = house.health < 40 ? '#574b48' : '#9a5d48';
+    ctx.fillStyle = house.health < 40 ? '#574b48' : { thatch: '#aa8754', wood: '#714936', stone: '#7b827e' }[house.type];
     ctx.fillRect(x + 5, y + 4, 10, 3);
     ctx.fillRect(x + 7, y + 2, 6, 2);
     ctx.fillStyle = '#503f35';
     ctx.fillRect(x + 9, y + 12, 4, 6);
     ctx.fillStyle = '#f5e2a8';
     ctx.fillRect(x + 5, y + 11, 2, 3);
+  }
+  for (const site of world.village.construction) {
+    const x = site.x * TILE, y = site.y * TILE;
+    ctx.fillStyle = '#70523e'; ctx.fillRect(x + 3, y + 12, 14, 5);
+    ctx.fillStyle = '#e7c78b'; ctx.fillRect(x + 4, y + 9, Math.max(2, 12 * site.progress / Math.max(1, { thatch: 24, wood: 48, stone: 90 }[site.type])), 3);
   }
   const villageX = world.village.x * TILE, villageY = world.village.y * TILE;
   ctx.fillStyle = 'rgba(251,224,154,.23)';
@@ -112,6 +120,13 @@ export function renderWorld(canvas, world, selected = null, aim = false) {
   if (world.weather === 'rain' || world.weather === 'storm') {
     ctx.fillStyle = world.weather === 'storm' ? 'rgba(14,30,47,.19)' : 'rgba(32,72,91,.09)';
     ctx.fillRect(0, 0, width, height);
+  }
+  if (world.phase === 'night') {
+    ctx.fillStyle = 'rgba(14,26,52,.28)';
+    ctx.fillRect(0, 0, width, height);
+    for (const house of world.village.houses) if (world.people.some(person => person.homeId === house.id && person.sheltered)) {
+      ctx.fillStyle = '#fbd783'; ctx.fillRect(house.x * TILE + 5, house.y * TILE + 11, 2, 3);
+    }
   }
 }
 

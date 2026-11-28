@@ -1,4 +1,4 @@
-import { WORLD, TERRAIN, VILLAGE, LIFE, HUMAN, ANIMAL, SPECIES, WEATHER, CLIMATE, PLANTS, TREE, EVENTS, ACTIONS, TECHNOLOGY, FOOD, STORAGE, HOUSE } from './rules/index.js';
+import { WORLD, TERRAIN, VILLAGE, LIFE, HUMAN, ANIMAL, SPECIES, WEATHER, CLIMATE, PLANTS, TREE, EVENTS, ACTIONS, TECHNOLOGY, FOOD, STORAGE, HOUSE, BUILDINGS, DAY } from './rules/index.js';
 export const WIDTH = WORLD.width;
 export const HEIGHT = WORLD.height;
 export { SPECIES };
@@ -10,6 +10,8 @@ export class World {
     this.seed = seed >>> 0;
     this.randomState = this.seed || 1;
     this.month = 0;
+    this.day = 0;
+    this.phase = 'day';
     this.id = 0;
     this.weather = 'clear';
     this.forcedWeather = null;
@@ -57,7 +59,8 @@ export class World {
     if (radius < 0.5 && this.rand() < 0.20) terrain = 'hill';
     const fertility = TERRAIN[terrain].fertility;
     const hasTree = terrain === 'forest' ? this.rand() < TREE.initialChanceInForest : terrain === 'grass' && this.rand() < TREE.initialChanceInGrass;
-    return { x, y, terrain, fertility, plants: terrain === 'water' ? 0 : Math.round((PLANTS.initialMin + this.rand() * PLANTS.initialRandom) * fertility), moisture: terrain === 'water' ? 100 : CLIMATE.initialMoistureMin + this.rand() * CLIMATE.initialMoistureRandom, tree: hasTree ? this.createTree(TREE.initialAgeMin + Math.floor(this.rand() * TREE.initialAgeRandom)) : null, hazard: null, hazardMonths: 0, settlement: 0 };
+    const plants = terrain === 'water' ? 0 : Math.round((PLANTS.initialMin + this.rand() * PLANTS.initialRandom) * fertility);
+    return { x, y, terrain, fertility, plants, berries: terrain === 'water' ? 0 : Math.round(plants * (terrain === 'forest' ? 0.12 : 0.07)), thatch: terrain === 'water' ? 0 : Math.round(plants * (terrain === 'grass' ? 0.45 : 0.12)), stoneDeposit: terrain === 'hill' ? 12 + Math.floor(this.rand() * 20) : 0, moisture: terrain === 'water' ? 100 : CLIMATE.initialMoistureMin + this.rand() * CLIMATE.initialMoistureRandom, tree: hasTree ? this.createTree(TREE.initialAgeMin + Math.floor(this.rand() * TREE.initialAgeRandom)) : null, hazard: null, hazardMonths: 0, settlement: 0 };
   }
 
   createTree(age = 0) {
@@ -75,10 +78,10 @@ export class World {
   seedLife() {
     const center = this.randomLand(c => c.terrain === 'grass' && distance(c, { x: WIDTH / 2, y: HEIGHT / 2 }) < 8) || this.randomLand();
     center.settlement = 1;
-    this.village = { x: center.x, y: center.y, storage: [], houses: [], wood: VILLAGE.initialWood, stone: VILLAGE.initialStone, seeds: VILLAGE.initialSeeds, farmPlots: 0, soil: 85 };
+    this.village = { x: center.x, y: center.y, storage: [], houses: [], construction: [], wood: VILLAGE.initialWood, stone: VILLAGE.initialStone, thatch: 12, seeds: VILLAGE.initialSeeds, farmPlots: 0, soil: 85 };
     for (let i = 0; i < VILLAGE.initialShelters; i++) {
       const site = this.findHouseSite();
-      this.village.houses.push({ x: site.x, y: site.y, health: HOUSE.maximumHealth, age: 0 });
+      this.village.houses.push(this.makeHouse('thatch', site));
       site.tree = null;
     }
     this.storeFood('berries', STORAGE.initialBerries);
@@ -87,6 +90,7 @@ export class World {
       const spot = this.nearestLand(center.x + Math.floor(this.rand() * 7) - 3, center.y + Math.floor(this.rand() * 7) - 3);
       this.people.push(this.makePerson(spot.x, spot.y, (WORLD.initialHumanAgeYearsMin + Math.floor(this.rand() * WORLD.initialHumanAgeYearsRandom)) * WORLD.monthsPerYear, i % 2 ? 'f' : 'm'));
     }
+    this.assignHomes();
     for (const [species, config] of Object.entries(SPECIES)) {
       let anchor = this.randomLand(c => c.terrain === 'grass' || c.terrain === 'forest');
       for (let i = 0; i < config.initial; i++) {
@@ -98,7 +102,7 @@ export class World {
   }
 
   makePerson(x, y, age = 0, sex = this.rand() < 0.5 ? 'f' : 'm') {
-    return { id: ++this.id, x, y, age, sex, hunger: HUMAN.initialHungerMin + this.rand() * HUMAN.initialHungerRandom, health: HUMAN.initialHealth, injury: 0, disease: 0, pregnant: 0, cooldown: 0, task: '探索' };
+    return { id: ++this.id, x, y, age, sex, hunger: HUMAN.initialHungerMin + this.rand() * HUMAN.initialHungerRandom, health: HUMAN.initialHealth, injury: 0, disease: 0, pregnant: 0, cooldown: 0, homeId: null, sheltered: false, outsideNights: 0, onExpedition: false, lastHuntMonth: -1, task: '探索' };
   }
   makeAnimal(species, x, y, age = 0, sex = this.rand() < 0.5 ? 'f' : 'm') {
     return { id: ++this.id, species, x, y, age, sex, hunger: ANIMAL.initialHungerMin + this.rand() * ANIMAL.initialHungerRandom, health: LIFE.maximumHealth, injury: 0, pregnant: 0, cooldown: 0 };
@@ -135,17 +139,32 @@ export class World {
     return list.filter(item => item.id !== agent.id && distance(item, agent) <= radius && predicate(item));
   }
   log(message, type = 'normal') {
-    this.logs.unshift({ month: this.month, message, type });
+    this.logs.unshift({ month: this.month, day: this.day + 1, phase: this.phase, message, type });
   }
 
   findHouseSite() {
     const center = this.village;
-    const sites = this.landCells().filter(cell => (cell.terrain === 'grass' || cell.terrain === 'forest') && distance(cell, center) > 0 && distance(cell, center) <= HOUSE.siteRadius && !this.village.houses.some(house => house.x === cell.x && house.y === cell.y) && !cell.hazard);
+    const sites = this.landCells().filter(cell => (cell.terrain === 'grass' || cell.terrain === 'forest') && distance(cell, center) > 0 && distance(cell, center) <= HOUSE.siteRadius && !this.village.houses.some(house => house.x === cell.x && house.y === cell.y) && !this.village.construction.some(site => site.x === cell.x && site.y === cell.y) && !cell.hazard);
     sites.sort((a, b) => distance(a, center) - distance(b, center));
     return sites.length ? sites[Math.floor(this.rand() * Math.min(sites.length, 12))] : null;
   }
 
-  storageCapacity() { return this.village.houses.length * STORAGE.capacityPerHouse; }
+  makeHouse(type, site) { return { id: ++this.id, type, x: site.x, y: site.y, health: BUILDINGS[type].health, age: 0 }; }
+  homeOf(person) { return this.village.houses.find(house => house.id === person.homeId) || null; }
+  assignHomes() {
+    const occupancy = new Map(this.village.houses.map(house => [house.id, 0]));
+    for (const person of this.people) {
+      if (this.homeOf(person)) occupancy.set(person.homeId, occupancy.get(person.homeId) + 1);
+      else person.homeId = null;
+    }
+    for (const person of this.people) {
+      if (person.homeId !== null) continue;
+      const home = this.village.houses.filter(house => occupancy.get(house.id) < BUILDINGS[house.type].residents).sort((a, b) => distance(person, a) - distance(person, b))[0];
+      if (home) { person.homeId = home.id; occupancy.set(home.id, occupancy.get(home.id) + 1); }
+    }
+  }
+  housingCapacity() { return this.village.houses.reduce((sum, house) => sum + BUILDINGS[house.type].residents, 0); }
+  storageCapacity() { return this.village.houses.reduce((sum, house) => sum + BUILDINGS[house.type].storage, 0); }
   totalFood() { return this.village.storage.reduce((sum, batch) => sum + batch.amount, 0); }
   foodByType() { return Object.fromEntries(Object.keys(FOOD).map(type => [type, this.village.storage.filter(batch => batch.type === type).reduce((sum, batch) => sum + batch.amount, 0)])); }
   foodFreshness() { return Object.fromEntries(Object.keys(FOOD).map(type => { const batches = this.village.storage.filter(batch => batch.type === type); const amount = batches.reduce((sum, batch) => sum + batch.amount, 0); return [type, amount ? Math.round(batches.reduce((sum, batch) => sum + batch.amount * batch.quality, 0) / amount) : 0]; })); }
@@ -164,7 +183,7 @@ export class World {
   }
 
   eatStoredFood(person) {
-    const house = this.nearestHouse(person);
+    const house = this.homeOf(person);
     if (!house || distance(person, house) > ACTIONS.eatStoredFood.houseReach || this.totalFood() <= 0) return 0;
     let remaining = STORAGE.maximumUnitsPerMeal;
     let nourishment = 0;
@@ -213,13 +232,14 @@ export class World {
     const before = this.village.houses.length;
     for (const house of this.village.houses) {
       house.age++;
-      house.health -= HOUSE.monthlyWear;
+      house.health -= BUILDINGS[house.type].wear;
       const hazard = this.getCell(house.x, house.y)?.hazard;
       if (hazard === 'fire') house.health -= HOUSE.fireDamagePerMonth;
       if (hazard === 'flood') house.health -= HOUSE.floodDamagePerMonth;
     }
     this.village.houses = this.village.houses.filter(house => house.health > 0);
     if (before > this.village.houses.length) this.log(`${before - this.village.houses.length} 間房子倒塌，倉庫容量下降。`, 'loss');
+    this.assignHomes();
     this.enforceStorageCapacity();
   }
   population(species) { return species === 'human' ? this.people.length : this.animals.filter(a => a.species === species).length; }
@@ -239,8 +259,12 @@ export class World {
     const weather = WEATHER[this.weather];
     for (const cell of this.landCells()) {
       cell.moisture = clamp(cell.moisture + weather.water + (this.rand() - 0.5) * CLIMATE.moistureVariation - CLIMATE.moistureEvaporation, 0, 100);
+      cell.fertility = clamp(cell.fertility + PLANTS.fertilityRecovery * (cell.moisture / 100) - (cell.hazard === 'fire' ? 0.015 : 0) - (cell.hazard === 'flood' ? 0.005 : 0), 0.05, 1);
       const growth = cell.fertility * weather.plant * (CLIMATE.plantMoistureBase + cell.moisture / 100) * TERRAIN[cell.terrain].plantGrowth;
       cell.plants = clamp(cell.plants + growth - (cell.hazard === 'fire' ? EVENTS.fire.plantLossPerMonth : 0), 0, PLANTS.maximumBiomass * cell.fertility);
+      const plantShare = cell.plants / Math.max(1, PLANTS.maximumBiomass * cell.fertility);
+      cell.berries = clamp(cell.berries + PLANTS.berryGrowth * cell.fertility * weather.plant * plantShare - (cell.hazard === 'fire' ? 3 : 0), 0, PLANTS.berryCapacity * cell.fertility * plantShare);
+      cell.thatch = clamp(cell.thatch + PLANTS.thatchGrowth * cell.fertility * weather.plant * plantShare - (cell.hazard === 'fire' ? 3 : 0), 0, PLANTS.thatchCapacity * cell.fertility * plantShare);
       if (cell.tree) {
         cell.tree.age++;
         if (cell.moisture < TREE.moistureMinimum) cell.tree.health -= TREE.droughtHealthDamage;
@@ -277,6 +301,21 @@ export class World {
     return true;
   }
 
+  forage(person, cell) {
+    if (!cell || (cell.berries <= PLANTS.minimumForage && cell.thatch <= 1)) return false;
+    const gathered = Math.min(cell.berries, ACTIONS.forage.berriesTake + (this.technology.tools ? ACTIONS.forage.toolBonus : 0));
+    const thatch = Math.min(cell.thatch, ACTIONS.forage.thatchTake);
+    cell.berries -= gathered;
+    cell.thatch -= thatch;
+    this.village.thatch += thatch;
+    person.hunger = clamp(person.hunger + ACTIONS.forage.hungerCost, 0, LIFE.maximumHunger);
+    this.storeFood('berries', gathered);
+    person.task = gathered > 0 ? '採集食物' : '割取茅草';
+    if (cell.tree && cell.tree.age >= TREE.matureAge && this.rand() < TREE.seedDropChance) this.village.seeds++;
+    if (cell.terrain === 'hill' && cell.stoneDeposit >= ACTIONS.gatherStone.stonePerAction && this.rand() < ACTIONS.gatherStone.selectionChance) { this.village.stone += ACTIONS.gatherStone.stonePerAction; cell.stoneDeposit -= ACTIONS.gatherStone.stonePerAction; person.hunger += ACTIONS.gatherStone.hungerCost; }
+    return true;
+  }
+
   hunt(person, prey) {
     if (!prey || prey.health <= 0 || distance(person, prey) > ACTIONS.hunt.searchRadius || person.hunger >= ACTIONS.hunt.maximumHunterHunger) return false;
     person.hunger = clamp(person.hunger + ACTIONS.hunt.hungerCost, 0, LIFE.maximumHunger);
@@ -293,9 +332,10 @@ export class World {
   farm(person) {
     if (!this.technology.farming || this.farmWorkersThisMonth >= this.village.farmPlots || distance(person, this.village) > ACTIONS.farm.workRadius || person.hunger >= ACTIONS.farm.maximumWorkerHunger) return false;
     const farmCell = this.getCell(this.village.x, this.village.y);
-    const harvest = ACTIONS.farm.grainPerWorker * WEATHER[this.weather].plant * (ACTIONS.farm.harvestMoistureBase + farmCell.moisture / 100) * (this.village.soil / 100);
+    const harvest = ACTIONS.farm.grainPerWorker * WEATHER[this.weather].plant * (ACTIONS.farm.harvestMoistureBase + farmCell.moisture / 100) * (this.village.soil / 100) * clamp(farmCell.fertility / TERRAIN[farmCell.terrain].fertility, 0.2, 1.3);
     this.storeFood('grain', harvest);
     this.village.soil = Math.max(0, this.village.soil - ACTIONS.farm.soilUsePerWorker);
+    farmCell.fertility = Math.max(0.05, farmCell.fertility - PLANTS.grazingFertilityLoss);
     this.farmWorkersThisMonth++;
     person.hunger = clamp(person.hunger + ACTIONS.farm.hungerCost, 0, LIFE.maximumHunger);
     person.task = '耕作';
@@ -303,23 +343,23 @@ export class World {
   }
 
   buildShelter(person) {
-    const needed = this.village.houses.length * VILLAGE.buildWhenPeoplePerShelter < this.people.length + VILLAGE.buildWhenPeoplePerShelter;
+    const needed = this.housingCapacity() + this.village.construction.reduce((sum, site) => sum + BUILDINGS[site.type].residents, 0) < this.people.length + 2;
     const site = this.findHouseSite();
-    if (!site || !needed || this.village.wood < VILLAGE.buildWoodThreshold || person.hunger >= ACTIONS.buildShelter.maximumWorkerHunger || distance(person, this.village) > ACTIONS.buildShelter.workRadius) return false;
-    this.village.wood -= VILLAGE.buildWood;
-    this.village.houses.push({ x: site.x, y: site.y, health: HOUSE.maximumHealth, age: 0 });
-    site.tree = null;
+    const type = ['stone', 'wood', 'thatch'].find(key => Object.entries(BUILDINGS[key].materials).every(([resource, amount]) => this.village[resource] >= amount));
+    if (!site || !needed || !type || person.hunger >= ACTIONS.buildShelter.maximumWorkerHunger || distance(person, this.village) > ACTIONS.buildShelter.workRadius) return false;
+    for (const [resource, amount] of Object.entries(BUILDINGS[type].materials)) this.village[resource] -= amount;
+    this.village.construction.push({ id: ++this.id, type, x: site.x, y: site.y, progress: 0, workers: 0 });
     person.hunger = clamp(person.hunger + ACTIONS.buildShelter.hungerCost, 0, LIFE.maximumHunger);
-    person.task = '建造住處';
-    this.log(`村民在 (${site.x}, ${site.y}) 建造住處，倉庫容量增加。`, 'normal');
+    person.task = `建造${BUILDINGS[type].name}`;
+    this.log(`村民在 (${site.x}, ${site.y}) 開始建造${BUILDINGS[type].name}；材料已投入。`, 'normal');
     return true;
   }
 
   repairHouse(person) {
-    const house = this.village.houses.find(h => h.health < HOUSE.repairBelowHealth && distance(person, h) <= ACTIONS.buildShelter.workRadius);
+    const house = this.village.houses.find(h => h.health < BUILDINGS[h.type].health * HOUSE.repairBelowFraction && distance(person, h) <= ACTIONS.buildShelter.workRadius);
     if (!house || this.village.wood < HOUSE.repairWood || person.hunger >= ACTIONS.buildShelter.maximumWorkerHunger) return false;
     this.village.wood -= HOUSE.repairWood;
-    house.health = Math.min(HOUSE.maximumHealth, house.health + HOUSE.repairHealth);
+    house.health = Math.min(BUILDINGS[house.type].health, house.health + HOUSE.repairHealth);
     person.hunger = clamp(person.hunger + HOUSE.repairHunger, 0, LIFE.maximumHunger);
     person.task = '修理房子';
     this.log(`村民修理了 (${house.x}, ${house.y}) 的房子。`, 'normal');
@@ -341,49 +381,52 @@ export class World {
   updatePeople() {
     const newborn = [];
     const people = this.people;
+    this.assignHomes();
     for (const person of people) {
+      if (person.health <= 0) continue;
+      person.onExpedition = false;
       person.age++;
       person.cooldown = Math.max(0, person.cooldown - 1);
       person.hunger = clamp(person.hunger + HUMAN.monthlyHunger + (this.weather === 'cold' ? HUMAN.coldExtraHunger : 0), 0, LIFE.maximumHunger);
       if (person.disease > 0) { person.disease--; person.health -= LIFE.diseaseDamageMin + this.rand() * LIFE.diseaseDamageRandom; person.task = '生病'; }
       if (person.injury > 0) { person.health -= person.injury * LIFE.woundDamagePerPoint; person.injury = Math.max(0, person.injury - LIFE.woundHealingPerMonth); }
       const temperature = WEATHER[this.weather].temperature + CLIMATE.seasonTemperatureOffset[this.season];
-      if (temperature < CLIMATE.safeTemperatureMin && !(this.technology.fire && distance(person, this.village) <= HUMAN.shelterWarmthRadius)) person.health -= CLIMATE.coldHealthDamage;
+      if (temperature < CLIMATE.safeTemperatureMin && !(this.technology.fire && person.sheltered)) person.health -= CLIMATE.coldHealthDamage;
       if (temperature > CLIMATE.safeTemperatureMax) person.health -= CLIMATE.heatHealthDamage;
       const cell = this.getCell(person.x, person.y);
       const dinosaur = this.nearby(this.animals, person, HUMAN.dinosaurFleeRadius, a => a.species === 'dinosaur')[0];
-      const house = this.nearestHouse(person);
+      const house = this.homeOf(person);
       const lowNutrition = this.storedNutrition() < people.length * STORAGE.shortageNutritionPerPerson;
       const huntTarget = lowNutrition ? this.nearby(this.animals, person, ACTIONS.hunt.scoutRadius, a => (a.species === 'deer' || a.species === 'boar') && a.health > 0).sort((a, b) => distance(a, person) - distance(b, person))[0] : null;
       if (cell.hazard === 'fire') { person.health -= EVENTS.fire.humanDamagePerMonth; person.injury += 8; person.task = '逃離野火'; this.flee(person, cell); }
       else if (cell.hazard === 'flood') { person.health -= EVENTS.flood.humanDamagePerMonth; person.task = '躲避洪水'; this.moveToward(person, this.village, 1); }
       else if (dinosaur) { this.flee(person, dinosaur); person.hunger += ACTIONS.walk.hungerCost; person.task = '逃離恐龍'; }
       else if (person.health < ACTIONS.rest.whenHealthBelow && person.hunger < ACTIONS.rest.maximumHunger) { person.health += ACTIONS.rest.healthRecovery; person.task = '休養'; }
-      else if (this.technology.farming && this.farmWorkersThisMonth < this.village.farmPlots && this.totalFood() < this.storageCapacity() * 0.8 && distance(person, this.village) <= ACTIONS.farm.workRadius && person.hunger < ACTIONS.farm.maximumWorkerHunger) {
-        this.farm(person);
-      }
       else if (person.hunger > ACTIONS.eatStoredFood.seekWhenHungerAbove && house && this.storedNutrition() >= STORAGE.minimumMealNutrition && distance(person, house) <= ACTIONS.eatStoredFood.houseReach) {
         this.eatStoredFood(person);
       } else if (person.hunger > ACTIONS.eatStoredFood.seekWhenHungerAbove && house && this.storedNutrition() >= STORAGE.minimumMealNutrition) {
         this.moveToward(person, house, 1); person.hunger += ACTIONS.walk.hungerCost; person.task = '前往房子進食';
+      } else if (this.technology.farming && this.farmWorkersThisMonth < this.village.farmPlots && this.totalFood() < this.storageCapacity() * 0.8 && distance(person, this.village) <= ACTIONS.farm.workRadius && person.hunger < ACTIONS.farm.maximumWorkerHunger) {
+        this.farm(person);
       } else if (huntTarget && this.huntWorkersThisMonth < Math.max(ACTIONS.hunt.minimumHunters, Math.ceil(people.length * ACTIONS.hunt.hunterFraction)) && person.hunger < ACTIONS.hunt.maximumHunterHunger) {
         this.huntWorkersThisMonth++;
-        if (distance(person, huntTarget) <= ACTIONS.hunt.searchRadius) this.hunt(person, huntTarget);
-        else { for (let i = 0; i < ACTIONS.hunt.trackingSteps; i++) this.moveToward(person, huntTarget, 1); person.hunger += ACTIONS.walk.hungerCost * ACTIONS.hunt.trackingSteps; person.task = '追蹤獵物'; }
+        if (distance(person, huntTarget) <= ACTIONS.hunt.searchRadius) { this.hunt(person, huntTarget); person.lastHuntMonth = this.month; }
+        else { for (let i = 0; i < ACTIONS.hunt.trackingSteps; i++) this.moveToward(person, huntTarget, 1); person.hunger += ACTIONS.walk.hungerCost * ACTIONS.hunt.trackingSteps; person.task = '追蹤獵物'; person.onExpedition = true; }
       } else if (this.village.wood >= HOUSE.repairWood && this.rand() < HOUSE.repairSelectionChance && this.repairHouse(person)) {
         // Damaged buildings are repaired before new construction.
-      } else if (this.village.wood >= VILLAGE.buildWoodThreshold && person.hunger < ACTIONS.buildShelter.maximumWorkerHunger && this.rand() < ACTIONS.buildShelter.selectionChance && this.buildShelter(person)) {
+      } else if (person.hunger < ACTIONS.buildShelter.maximumWorkerHunger && this.rand() < ACTIONS.buildShelter.selectionChance && this.buildShelter(person)) {
         // The action method checks housing demand and location.
       } else if (this.technology.farming && person.hunger < ACTIONS.openFarmPlot.maximumWorkerHunger && this.rand() < ACTIONS.openFarmPlot.selectionChance && this.openFarmPlot(person)) {
         // Additional fields need both materials and a local worker.
-      } else if (this.technology.fire && !this.technology.tools && this.village.stone < TECHNOLOGY.tools.stoneNeeded && person.hunger < ACTIONS.gatherStone.maximumWorkerHunger && this.rand() < ACTIONS.gatherStone.dedicatedWorkerChance) {
-        if (cell.terrain === 'hill') {
+      } else if (this.technology.fire && this.village.stone < BUILDINGS.stone.materials.stone && person.hunger < ACTIONS.gatherStone.maximumWorkerHunger && this.rand() < ACTIONS.gatherStone.dedicatedWorkerChance) {
+        if (cell.terrain === 'hill' && cell.stoneDeposit >= ACTIONS.gatherStone.stonePerAction) {
           this.village.stone += ACTIONS.gatherStone.stonePerAction;
+          cell.stoneDeposit -= ACTIONS.gatherStone.stonePerAction;
           person.hunger += ACTIONS.gatherStone.hungerCost;
           person.task = '採石';
         } else {
-          const hill = this.landCells().filter(c => c.terrain === 'hill').sort((a, b) => distance(a, person) - distance(b, person))[0];
-          if (hill) this.moveToward(person, hill, 1);
+          const hill = this.landCells().filter(c => c.terrain === 'hill' && c.stoneDeposit > 0).sort((a, b) => distance(a, person) - distance(b, person))[0];
+          if (hill) { this.moveToward(person, hill, 1); person.onExpedition = true; }
           person.hunger += ACTIONS.walk.hungerCost;
           person.task = '尋找石材';
         }
@@ -391,26 +434,22 @@ export class World {
         this.chopTree(person, cell);
       } else if (!cell.tree && TERRAIN[cell.terrain].canPlantTree && cell.moisture >= TREE.moistureMinimum && this.village.seeds >= ACTIONS.plantTree.minimumVillageSeeds && person.hunger < ACTIONS.plantTree.maximumWorkerHunger && this.rand() < ACTIONS.plantTree.selectionChance) {
         this.plantTree(person, cell);
-      } else if (cell.plants > PLANTS.minimumForage) {
-        const gathered = Math.min(cell.plants, ACTIONS.forage.plantTake + (this.technology.tools ? ACTIONS.forage.toolBonus : 0));
-        cell.plants -= gathered;
-        person.hunger += ACTIONS.forage.hungerCost;
-        this.storeFood('berries', gathered * ACTIONS.forage.berriesPerPlant);
-        person.task = '採集食物';
-        if (cell.tree && cell.tree.age >= TREE.matureAge && this.rand() < TREE.seedDropChance) this.village.seeds++;
-        if (cell.terrain === 'hill' && this.rand() < ACTIONS.gatherStone.selectionChance) { this.village.stone += ACTIONS.gatherStone.stonePerAction; person.hunger += ACTIONS.gatherStone.hungerCost; }
+      } else if (cell.berries > PLANTS.minimumForage || cell.thatch > 1) {
+        this.forage(person, cell);
         if (this.rand() < ACTIONS.forage.wanderChance) {
-          if (distance(person, this.village) > HUMAN.homeRadius && this.rand() < HUMAN.returnHomeChance) this.moveToward(person, this.village, 1);
+          const home = this.homeOf(person);
+          if (home && distance(person, home) > HUMAN.homeRadius && this.rand() < HUMAN.returnHomeChance) this.moveToward(person, home, 1);
           else this.wander(person);
           person.hunger += ACTIONS.walk.hungerCost;
         }
       } else {
-        const foodCell = this.landCells().filter(c => distance(c, person) <= PLANTS.searchRadius && c.plants > PLANTS.minimumSearch).sort((a, b) => b.plants - a.plants)[0];
+        const foodCell = this.landCells().filter(c => distance(c, person) <= PLANTS.searchRadius && c.berries > PLANTS.minimumSearch).sort((a, b) => b.berries - a.berries)[0];
         if (foodCell) { this.moveToward(person, foodCell); person.task = '尋找食物'; }
         else { this.wander(person); person.task = '探索'; }
         person.hunger += ACTIONS.walk.hungerCost;
       }
       person.hunger = clamp(person.hunger, 0, LIFE.maximumHunger);
+      person.workX = person.x; person.workY = person.y;
       if (person.hunger >= LIFE.starvationAt) person.health -= LIFE.starvationDamage;
       else if (person.hunger < LIFE.healthyHungerBelow && person.disease === 0) person.health = clamp(person.health + LIFE.monthlyHealing, 0, LIFE.maximumHealth);
       if (person.age > HUMAN.oldAgeStarts) person.health -= LIFE.oldAgeDamage + (person.age - HUMAN.oldAgeStarts) * HUMAN.oldAgeDamageGrowth;
@@ -422,7 +461,7 @@ export class World {
       }
       if (person.sex === 'f' && person.age >= HUMAN.fertilityAgeMin && person.age < HUMAN.fertilityAgeMax && person.hunger < HUMAN.fertilityHungerBelow && person.health > HUMAN.fertilityHealthAbove && !person.pregnant && !person.cooldown && people.length < WORLD.maximumPeople) {
         const mates = this.nearby(people, person, HUMAN.mateRadius, p => p.sex === 'm' && p.age >= HUMAN.fertilityAgeMin && p.hunger < HUMAN.mateHungerBelow && p.health > HUMAN.mateHealthAbove);
-        const supported = this.storedNutrition() > people.length * HUMAN.foodReserveNutritionPerPerson && this.village.houses.length * VILLAGE.peoplePerShelter >= people.length;
+        const supported = this.storedNutrition() > people.length * HUMAN.foodReserveNutritionPerPerson && this.housingCapacity() > people.length;
         if (mates.length && supported && this.rand() < HUMAN.pregnancyChance) { person.pregnant = HUMAN.gestationMonths; person.task = '準備迎接新生兒'; }
       }
     }
@@ -433,6 +472,7 @@ export class World {
     this.peopleDiedThisMonth = died;
     this.deaths += died;
     this.people.push(...newborn);
+    this.assignHomes();
     if (newborn.length) this.log(`${newborn.length} 名新生兒誕生；村落人口來到 ${this.people.length} 人。`, 'birth');
     if (died) this.log(`${died} 名村民過世。`, 'loss');
   }
@@ -454,20 +494,28 @@ export class World {
       if (cell.hazard === 'fire') { animal.health -= EVENTS.fire.animalDamagePerMonth; animal.injury += 8; this.wander(animal); }
       else if (cell.hazard === 'flood') animal.health -= EVENTS.flood.animalDamagePerMonth;
       if (species.prey) {
-        const prey = this.nearby(animals, animal, species.foodSearchRadius, a => (a.species === 'deer' || a.species === 'boar') && a.health > 0).sort((a, b) => distance(a, animal) - distance(b, animal))[0];
-        if (prey) {
-          this.moveToward(animal, prey); animal.hunger += ANIMAL.movementHungerCost;
-          if (distance(animal, prey) <= 1 && this.rand() < species.attackChance) { prey.health -= species.attackDamage; prey.injury += species.attackDamage * ANIMAL.preyWoundFraction; animal.hunger -= ANIMAL.huntingHungerReduction; }
-        } else { this.wander(animal); animal.hunger += ANIMAL.movementHungerCost; }
-        if (animal.species === 'dinosaur') {
-          const human = this.nearby(this.people, animal, 1)[0];
-          if (human && this.rand() < species.humanAttackChance) { human.health -= species.humanAttackDamage; human.injury += species.humanAttackDamage * ANIMAL.preyWoundFraction; }
+        if (animal.hunger < ANIMAL.predatorHuntAbove) animal.task = '休息';
+        else {
+          animal.task = '尋找獵物';
+          const prey = this.nearby(animals, animal, species.foodSearchRadius, a => (a.species === 'deer' || a.species === 'boar') && a.health > 0).sort((a, b) => distance(a, animal) - distance(b, animal))[0];
+          if (prey) {
+            this.moveToward(animal, prey); animal.hunger += ANIMAL.movementHungerCost;
+            if (distance(animal, prey) <= 1 && this.rand() < species.attackChance) { prey.health -= species.attackDamage; prey.injury += species.attackDamage * ANIMAL.preyWoundFraction; if (prey.health <= 0) { animal.hunger -= ANIMAL.huntingHungerReduction; animal.task = '獵食成功'; } else animal.task = '追獵'; }
+          } else { this.wander(animal); animal.hunger += ANIMAL.movementHungerCost; animal.task = '巡遊覓食'; }
+          if (animal.species === 'dinosaur') {
+            const human = this.nearby(this.people, animal, 1)[0];
+            if (human && this.rand() < species.humanAttackChance) { human.health -= species.humanAttackDamage; human.injury += species.humanAttackDamage * ANIMAL.preyWoundFraction; }
+          }
         }
       } else if (cell.plants > ANIMAL.grassFoodMinimum) {
+        animal.task = '吃草';
         const eaten = Math.min(cell.plants, species.food);
         cell.plants -= eaten; animal.hunger -= eaten * ANIMAL.mealHungerReduction;
+        cell.fertility = Math.max(0.05, cell.fertility - eaten * PLANTS.grazingFertilityLoss);
+        if (animal.species === 'boar') { const berries = Math.min(cell.berries, 0.35); cell.berries -= berries; animal.hunger -= berries * FOOD.berries.nutrition; }
         if (this.rand() < ANIMAL.forageWanderChance) { this.wander(animal); animal.hunger += ANIMAL.movementHungerCost; }
       } else {
+        animal.task = '尋找草地';
         const foodCell = this.landCells().filter(c => distance(c, animal) <= species.foodSearchRadius && c.plants > ANIMAL.foodSearchMinimum).sort((a, b) => b.plants - a.plants)[0];
         if (foodCell) this.moveToward(animal, foodCell); else this.wander(animal);
         animal.hunger += ANIMAL.movementHungerCost;
@@ -512,7 +560,7 @@ export class World {
     if (!this.technology.farming && this.technology.tools && this.month >= TECHNOLOGY.farming.earliestMonth && this.storedNutrition() > TECHNOLOGY.farming.foodNeeded) {
       this.technology.farming = true; this.village.farmPlots = VILLAGE.initialFarmPlots; this.log('村民開始耕作，定居地周圍的糧食更穩定。', 'discovery');
     }
-    if (this.technology.fire && this.weather === 'cold') for (const p of this.people) if (distance(p, this.village) <= HUMAN.shelterWarmthRadius) p.health = clamp(p.health + HUMAN.fireHealingInCold, 0, LIFE.maximumHealth);
+    if (this.technology.fire && this.weather === 'cold') for (const p of this.people) if (p.sheltered) p.health = clamp(p.health + HUMAN.fireHealingInCold, 0, LIFE.maximumHealth);
     this.village.soil = clamp(this.village.soil + ACTIONS.farm.soilRecoveryPerMonth, 0, 100);
   }
 
@@ -524,7 +572,99 @@ export class World {
     }
   }
 
+  advanceDay() {
+    this.assignHomes();
+    if (this.day % 5 === 0) for (const animal of this.animals) {
+      if (animal.health <= 0) continue;
+      if (SPECIES[animal.species].prey) {
+        const prey = this.animals.filter(other => (other.species === 'deer' || other.species === 'boar') && other.health > 0).sort((a, b) => distance(a, animal) - distance(b, animal))[0];
+        if (prey && animal.hunger > ANIMAL.predatorHuntAbove && distance(animal, prey) > 1) { this.moveToward(animal, prey, 1); animal.task = '追蹤獵物'; }
+        else { this.wander(animal); animal.task = '尋找獵物'; }
+      } else if (this.getCell(animal.x, animal.y).plants < ANIMAL.grassFoodMinimum) {
+        const food = this.landCells().filter(cell => distance(cell, animal) <= SPECIES[animal.species].foodSearchRadius && cell.plants > ANIMAL.foodSearchMinimum).sort((a, b) => b.plants - a.plants)[0];
+        if (food) this.moveToward(animal, food, 1); else this.wander(animal);
+        animal.task = '尋找草地';
+      }
+    }
+    for (const site of this.village.construction) site.workers = 0;
+    for (const person of this.people) {
+      if (person.health <= 0) continue;
+      if (person.onExpedition) {
+        if (person.task === '尋找石材') {
+          const hill = this.landCells().filter(cell => cell.terrain === 'hill' && cell.stoneDeposit >= ACTIONS.gatherStone.stonePerAction).sort((a, b) => distance(a, person) - distance(b, person))[0];
+          if (hill) {
+            for (let step = 0; step < DAY.dayTravel && distance(person, hill) > 0; step++) this.moveToward(person, hill, 1);
+            if (distance(person, hill) === 0) { hill.stoneDeposit -= ACTIONS.gatherStone.stonePerAction; this.village.stone += ACTIONS.gatherStone.stonePerAction; person.hunger += ACTIONS.gatherStone.hungerCost; person.task = '採石'; person.onExpedition = false; }
+          } else person.onExpedition = false;
+          continue;
+        }
+        const prey = this.nearby(this.animals, person, ACTIONS.hunt.scoutRadius, animal => (animal.species === 'deer' || animal.species === 'boar') && animal.health > 0).sort((a, b) => distance(a, person) - distance(b, person))[0];
+        if (prey) {
+          for (let step = 0; step < DAY.dayTravel && distance(person, prey) > ACTIONS.hunt.searchRadius; step++) this.moveToward(person, prey, 1);
+          if (distance(person, prey) <= ACTIONS.hunt.searchRadius && person.lastHuntMonth !== this.month) { this.hunt(person, prey); person.lastHuntMonth = this.month; person.onExpedition = false; }
+        } else person.onExpedition = false;
+        continue;
+      }
+      const site = this.village.construction.find(project => project.workers < BUILDINGS[project.type].workers && distance(person, project) <= ACTIONS.buildShelter.workRadius);
+      if (site && person.hunger < ACTIONS.buildShelter.maximumWorkerHunger) {
+        for (let step = 0; step < DAY.dayTravel && distance(person, site) > 1; step++) this.moveToward(person, site, 1);
+        if (distance(person, site) <= 1) { site.progress++; site.workers++; person.hunger += ACTIONS.buildShelter.hungerCost / DAY.daysPerMonth; person.task = `施工：${BUILDINGS[site.type].name}`; }
+      } else if (person.workX !== undefined && !['休養', '生病', '在房子進食'].includes(person.task)) {
+        const target = { x: person.workX, y: person.workY };
+        for (let step = 0; step < DAY.dayTravel && distance(person, target) > 0; step++) this.moveToward(person, target, 1);
+      }
+    }
+  }
+
+  advanceNight() {
+    const outsideTemperature = WEATHER[this.weather].temperature + CLIMATE.seasonTemperatureOffset[this.season] - DAY.nightTemperatureDrop;
+    for (const person of this.people) {
+      if (person.health <= 0) continue;
+      const home = this.homeOf(person);
+      if (home && !person.onExpedition) for (let step = 0; step < DAY.nightTravel && distance(person, home) > 0; step++) this.moveToward(person, home, 1);
+      person.sheltered = !!home && distance(person, home) <= 1;
+      if (person.sheltered) {
+        if (outsideTemperature + BUILDINGS[home.type].warmth < CLIMATE.safeTemperatureMin) person.health -= DAY.outdoorColdDamage * 0.5;
+        else person.health = Math.min(LIFE.maximumHealth, person.health + DAY.indoorHealing);
+      } else {
+        person.outsideNights++;
+        person.hunger = clamp(person.hunger + DAY.outdoorHunger, 0, LIFE.maximumHunger);
+        if (outsideTemperature < CLIMATE.safeTemperatureMin) person.health -= DAY.outdoorColdDamage;
+        const predator = this.nearby(this.animals, person, 1, animal => SPECIES[animal.species].prey && animal.health > 0)[0];
+        if (predator && this.rand() < DAY.outdoorPredatorAttackChance) { person.health -= DAY.outdoorPredatorDamage; person.injury += DAY.outdoorPredatorDamage * ANIMAL.preyWoundFraction; }
+        if (!home && this.rand() < 0.1) this.wander(person);
+      }
+    }
+  }
+
+  finishConstruction() {
+    const completed = this.village.construction.filter(site => site.progress >= BUILDINGS[site.type].work);
+    this.village.construction = this.village.construction.filter(site => site.progress < BUILDINGS[site.type].work);
+    for (const site of completed) {
+      this.village.houses.push(this.makeHouse(site.type, site));
+      this.getCell(site.x, site.y).tree = null;
+      this.log(`${BUILDINGS[site.type].name}在 (${site.x}, ${site.y}) 完工，可住 ${BUILDINGS[site.type].residents} 人。`, 'normal');
+    }
+    if (completed.length) this.assignHomes();
+  }
+
+  stepDay() {
+    if (this.phase === 'day') { this.advanceDay(); this.phase = 'night'; }
+    else {
+      this.advanceNight(); this.day++;
+      this.phase = 'day';
+      this.finishConstruction();
+      if (this.day >= DAY.daysPerMonth) { this.day = 0; this.advanceMonth(); }
+    }
+    return this;
+  }
+
   step() {
+    for (let i = 0; i < DAY.daysPerMonth * 2; i++) this.stepDay();
+    return this;
+  }
+
+  advanceMonth() {
     this.month++;
     this.foodWasteThisMonth = 0;
     this.mealsThisMonth = 0;
@@ -553,6 +693,7 @@ export class World {
     if (this.weather === 'storm' && this.rand() < CLIMATE.naturalFloodChanceDuringStorm) this.trigger('flood', this.randomLand(c => c.terrain === 'sand'));
     if (this.month % WORLD.historyInterval === 0) this.record();
     this.recordMonth();
+    for (const person of this.people) person.outsideNights = 0;
     if (!this.people.length && !this.logs.some(l => l.type === 'collapse')) this.log('人類聚落消失。可以重置世界，或繼續觀察島上的生態。', 'collapse');
     return this;
   }
@@ -582,9 +723,9 @@ export class World {
     for (const cell of this.landCells()) {
       if (distance(cell, spot) > radius) continue;
       const strength = 1 - distance(cell, spot) / (radius + 1);
-      if (type === 'meteor') { cell.plants *= 1 - strength; if (cell.tree) cell.tree.health -= EVENTS.meteor.animalDamage * strength; cell.hazard = 'crater'; cell.hazardMonths = EVENTS.meteor.hazardMonths; }
-      if (type === 'fire') { cell.plants *= EVENTS.fire.plantsMultiplier; if (cell.tree) cell.tree.health -= TREE.fireHealthDamage; cell.hazard = 'fire'; cell.hazardMonths = EVENTS.fire.hazardMonths; }
-      if (type === 'flood') { cell.moisture = 100; cell.plants *= EVENTS.flood.plantsMultiplier; cell.hazard = 'flood'; cell.hazardMonths = EVENTS.flood.hazardMonths; }
+      if (type === 'meteor') { cell.plants *= 1 - strength; cell.berries *= 1 - strength; cell.thatch *= 1 - strength; cell.fertility = Math.max(0.05, cell.fertility - 0.35 * strength); if (distance(cell, spot) <= 1) { cell.terrain = 'hill'; cell.stoneDeposit += Math.round(12 * strength); } if (cell.tree) cell.tree.health -= EVENTS.meteor.animalDamage * strength; cell.hazard = 'crater'; cell.hazardMonths = EVENTS.meteor.hazardMonths; }
+      if (type === 'fire') { cell.plants *= EVENTS.fire.plantsMultiplier; cell.berries *= EVENTS.fire.plantsMultiplier; cell.thatch *= EVENTS.fire.plantsMultiplier; cell.fertility = Math.max(0.05, cell.fertility - 0.08 * strength); if (cell.tree) cell.tree.health -= TREE.fireHealthDamage; cell.hazard = 'fire'; cell.hazardMonths = EVENTS.fire.hazardMonths; }
+      if (type === 'flood') { cell.moisture = 100; cell.plants *= EVENTS.flood.plantsMultiplier; cell.berries *= EVENTS.flood.plantsMultiplier; cell.thatch *= EVENTS.flood.plantsMultiplier; cell.fertility = Math.max(0.05, cell.fertility - 0.025 * strength); cell.hazard = 'flood'; cell.hazardMonths = EVENTS.flood.hazardMonths; }
     }
     if (type === 'meteor') {
       for (const p of this.people) if (distance(p, spot) <= radius) { const damage = EVENTS.meteor.humanDamage * (1 - distance(p, spot) / (radius + 1)); p.health -= damage; p.injury += damage * ANIMAL.preyWoundFraction; }
@@ -601,7 +742,7 @@ export class World {
 
   recordMonth() {
     const state = this.summary();
-    this.monthlyRecords.push({ month: this.month, year: state.year, season: state.season, weather: this.weather, temperature: state.temperature, people: state.people, animals: state.animals, averageHealth: state.humanHealth, averageHunger: state.humanHunger, food: state.food, foodCapacity: state.foodCapacity, foodByType: state.foodByType, foodFreshness: state.foodFreshness, nutrition: state.nutrition, houses: state.houses, farmPlots: state.farmPlots, soil: state.soil, births: state.births, deaths: state.deaths, peopleBorn: this.peopleBornThisMonth, peopleDied: this.peopleDiedThisMonth, animalBirths: { ...this.animalBirthsThisMonth }, animalDeaths: { ...this.animalDeathsThisMonth }, meals: this.mealsThisMonth, nutritionEaten: Math.round(this.nutritionEatenThisMonth), lostFood: Number(this.foodWasteThisMonth.toFixed(2)) });
+    this.monthlyRecords.push({ month: this.month, year: state.year, season: state.season, weather: this.weather, temperature: state.temperature, people: state.people, sheltered: state.sheltered, homeless: state.homeless, outsideNights: state.outsideNights, animals: state.animals, averageHealth: state.humanHealth, averageHunger: state.humanHunger, food: state.food, foodCapacity: state.foodCapacity, foodByType: state.foodByType, foodFreshness: state.foodFreshness, nutrition: state.nutrition, houses: state.houses, housingCapacity: state.housingCapacity, construction: state.construction, farmPlots: state.farmPlots, soil: state.soil, births: state.births, deaths: state.deaths, peopleBorn: this.peopleBornThisMonth, peopleDied: this.peopleDiedThisMonth, animalBirths: { ...this.animalBirthsThisMonth }, animalDeaths: { ...this.animalDeathsThisMonth }, meals: this.mealsThisMonth, nutritionEaten: Math.round(this.nutritionEatenThisMonth), lostFood: Number(this.foodWasteThisMonth.toFixed(2)) });
   }
 
   exportChronicle() {
@@ -610,6 +751,7 @@ export class World {
 
   summary() {
     const average = (list, key) => list.length ? Math.round(list.reduce((sum, item) => sum + item[key], 0) / list.length) : 0;
-    return { year: this.year, season: this.season, month: this.month, weather: WEATHER[this.weather], temperature: WEATHER[this.weather].temperature + CLIMATE.seasonTemperatureOffset[this.season], people: this.people.length, humanHealth: average(this.people, 'health'), humanHunger: average(this.people, 'hunger'), animals: Object.fromEntries(Object.keys(SPECIES).map(key => [key, this.population(key)])), plants: Math.round(this.landCells().reduce((sum, c) => sum + c.plants, 0)), trees: this.landCells().filter(c => c.tree).length, food: Number(this.totalFood().toFixed(1)), foodCapacity: this.storageCapacity(), foodByType: Object.fromEntries(Object.entries(this.foodByType()).map(([type, amount]) => [type, Number(amount.toFixed(1))])), foodFreshness: this.foodFreshness(), nutrition: Math.round(this.storedNutrition()), houses: this.village.houses.length, wood: this.village.wood, seeds: this.village.seeds, farmPlots: this.village.farmPlots, soil: Math.round(this.village.soil), births: this.births, deaths: this.deaths, extinct: [...this.extinct], technology: { ...this.technology } };
+    const land = this.landCells();
+    return { year: this.year, season: this.season, month: this.month, day: this.day + 1, phase: this.phase, weather: WEATHER[this.weather], temperature: WEATHER[this.weather].temperature + CLIMATE.seasonTemperatureOffset[this.season] - (this.phase === 'night' ? DAY.nightTemperatureDrop : 0), people: this.people.length, sheltered: this.people.filter(person => person.sheltered).length, homeless: this.people.filter(person => !person.homeId).length, outsideNights: this.people.reduce((sum, person) => sum + person.outsideNights, 0), animals: Object.fromEntries(Object.keys(SPECIES).map(key => [key, this.population(key)])), plants: Math.round(land.reduce((sum, c) => sum + c.plants, 0)), berries: Math.round(land.reduce((sum, c) => sum + c.berries, 0)), trees: land.filter(c => c.tree).length, fertility: Math.round(land.reduce((sum, c) => sum + c.fertility, 0) / land.length * 100), food: Number(this.totalFood().toFixed(1)), foodCapacity: this.storageCapacity(), foodByType: Object.fromEntries(Object.entries(this.foodByType()).map(([type, amount]) => [type, Number(amount.toFixed(1))])), foodFreshness: this.foodFreshness(), nutrition: Math.round(this.storedNutrition()), houses: this.village.houses.length, houseTypes: Object.fromEntries(Object.keys(BUILDINGS).map(type => [type, this.village.houses.filter(house => house.type === type).length])), housingCapacity: this.housingCapacity(), construction: this.village.construction.length, wood: this.village.wood, stone: this.village.stone, thatch: Math.round(this.village.thatch), seeds: this.village.seeds, farmPlots: this.village.farmPlots, soil: Math.round(this.village.soil), births: this.births, deaths: this.deaths, extinct: [...this.extinct], technology: { ...this.technology } };
   }
 }

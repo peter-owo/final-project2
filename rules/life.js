@@ -40,14 +40,13 @@ export const HUMAN = {
   homeRadius: 5,
   returnHomeChance: 0.55,
   dinosaurFleeRadius: 3,
-  shelterWarmthRadius: 3,
   fireHealingInCold: 2
 };
 
 export const SPECIES = {
   deer: { name: '鹿', icon: '🦌', color: '#d9a75e', initial: 42, maturity: 12, maxAge: 150, gestation: 5, birthChance: 0.13, food: 6, prey: false, monthlyHunger: 4.2, mateRadius: 4, foodSearchRadius: 4, maximumPopulation: 140, temperatureMin: -5, temperatureMax: 34 },
   boar: { name: '野豬', icon: '🐗', color: '#9d7559', initial: 24, maturity: 16, maxAge: 140, gestation: 6, birthChance: 0.11, food: 7, prey: false, monthlyHunger: 4.2, mateRadius: 4, foodSearchRadius: 4, maximumPopulation: 140, temperatureMin: -2, temperatureMax: 35 },
-  wolf: { name: '狼', icon: '🐺', color: '#97a8b2', initial: 6, maturity: 16, maxAge: 180, gestation: 5, birthChance: 0.12, food: 10, prey: true, monthlyHunger: 5.5, mateRadius: 6, foodSearchRadius: 5, maximumPopulation: 30, temperatureMin: -10, temperatureMax: 31, attackChance: 0.40, attackDamage: 45 },
+  wolf: { name: '狼', icon: '🐺', color: '#97a8b2', initial: 6, maturity: 16, maxAge: 180, gestation: 5, birthChance: 0.14, food: 10, prey: true, monthlyHunger: 5.5, mateRadius: 6, foodSearchRadius: 6, maximumPopulation: 30, temperatureMin: -10, temperatureMax: 31, attackChance: 0.5, attackDamage: 60 },
   dinosaur: { name: '恐龍', icon: '🦖', color: '#bd7457', initial: 0, maturity: 26, maxAge: 220, gestation: 9, birthChance: 0.04, food: 17, prey: true, monthlyHunger: 6, mateRadius: 4, foodSearchRadius: 5, maximumPopulation: 140, temperatureMin: 8, temperatureMax: 36, attackChance: 0.40, attackDamage: 110, humanAttackChance: 0.35, humanAttackDamage: 35 }
 };
 
@@ -60,6 +59,7 @@ export const ANIMAL = {
   grassFoodMinimum: 3,
   plantFoodForReproduction: 10,
   predatorPreyRadius: 6,
+  predatorHuntAbove: 45,
   mealHungerReduction: 2.1,
   huntingHungerReduction: 34,
   monthlyHealing: 2,

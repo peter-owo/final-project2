@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 
 const root = dirname(fileURLToPath(import.meta.url));
 const files = { '/': ['index.html', 'text/html; charset=utf-8'], '/index.html': ['index.html', 'text/html; charset=utf-8'], '/style.css': ['style.css', 'text/css; charset=utf-8'], '/app.js': ['app.js', 'text/javascript; charset=utf-8'], '/render.js': ['render.js', 'text/javascript; charset=utf-8'], '/sim.js': ['sim.js', 'text/javascript; charset=utf-8'] };
-for (const name of ['index', 'world', 'life', 'environment', 'actions', 'food']) files[`/rules/${name}.js`] = [`rules/${name}.js`, 'text/javascript; charset=utf-8'];
+for (const name of ['index', 'world', 'life', 'environment', 'actions', 'food', 'buildings']) files[`/rules/${name}.js`] = [`rules/${name}.js`, 'text/javascript; charset=utf-8'];
 const port = Number(process.env.PORT || 4173);
 
 createServer(async (req, res) => {

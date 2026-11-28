@@ -1,4 +1,4 @@
-// One simulation step is one month. One map tile is one pixel-art world cell.
+// The browser advances half-days; the ecology and population settle every 30 days.
 export const WORLD = {
   width: 44,
   height: 32,
@@ -26,11 +26,7 @@ export const VILLAGE = {
   initialWood: 12,
   initialStone: 0,
   initialSeeds: 6,
-  initialShelters: 2,
-  peoplePerShelter: 8,
-  buildWood: 18,
-  buildWoodThreshold: 22,
-  buildWhenPeoplePerShelter: 7,
+  initialShelters: 3,
   initialFarmPlots: 2,
   peoplePerFarmPlot: 8,
   farmPlotWoodCost: 8,

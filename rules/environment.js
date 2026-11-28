@@ -22,7 +22,7 @@ export const CLIMATE = {
   weatherChance: { winterCold: 0.24, normalCold: 0.03, storm: 0.11, rain: 0.30, drought: 0.03 }
 };
 
-export const PLANTS = { initialMin: 30, initialRandom: 48, maximumBiomass: 100, minimumForage: 5, minimumSearch: 15, searchRadius: 5 };
+export const PLANTS = { initialMin: 30, initialRandom: 48, maximumBiomass: 100, minimumForage: 0.3, minimumSearch: 0.5, searchRadius: 5, berryGrowth: 0.8, berryCapacity: 15, thatchGrowth: 0.7, thatchCapacity: 35, fertilityRecovery: 0.0004, grazingFertilityLoss: 0.0003 };
 
 export const TREE = {
   initialChanceInForest: 0.68,
