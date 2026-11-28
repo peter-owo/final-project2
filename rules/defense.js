@@ -3,7 +3,7 @@ export const DEFENSE = {
   trampling: 0.12,
   grazing: 0.08,
   threatMemoryMonths: 72,
-  farmLossToAct: 2,
+  farmLossToAct: 1,
   attackToAct: 1,
   projectWorkers: 3,
   projectWork: 12,

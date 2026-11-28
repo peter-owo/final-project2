@@ -69,6 +69,7 @@ export const defenseSystem = {
     const attacks = this.observedThreat(person, 'attack');
     if (cropLoss < DEFENSE.farmLossToAct && attacks < DEFENSE.attackToAct) return false;
     const damagedField = this.village.fields.find(field => (field.damage || 0) > 0 && this.defenseSite('cropFence', field));
+    if (!damagedField && attacks < DEFENSE.attackToAct) return false;
     let kind = cropLoss >= DEFENSE.farmLossToAct && damagedField ? 'cropFence' : attacks >= 3 ? 'wall' : 'houseBarrier';
     const center = kind === 'cropFence' ? damagedField : kind === 'houseBarrier' ? this.village.houses[0] : this.village;
     if (!center) return false;
