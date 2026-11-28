@@ -23,6 +23,7 @@ jobs:
         run: |
           mkdir dist
           cp index.html style.css app.js render.js sim.js dist/
+          cp -r rules dist/
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist

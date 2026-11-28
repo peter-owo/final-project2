@@ -10,6 +10,7 @@ function prepare(canvas, width, height) {
   canvas.style.aspectRatio = `${width} / ${height}`;
   const ctx = canvas.getContext('2d');
   ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+  ctx.imageSmoothingEnabled = false;
   return ctx;
 }
 
@@ -45,10 +46,14 @@ export function renderWorld(canvas, world, selected = null, aim = false) {
         ctx.fillRect(px, py, 2, 3);
       }
     }
-    if (cell.terrain === 'forest') {
-      ctx.fillStyle = '#285b48';
-      ctx.beginPath(); ctx.moveTo(x + 10, y + 3); ctx.lineTo(x + 4, y + 13); ctx.lineTo(x + 16, y + 13); ctx.fill();
-      ctx.fillStyle = '#754d39'; ctx.fillRect(x + 9, y + 12, 2, 5);
+    if (cell.tree) {
+      const canopy = cell.tree.size >= 55 ? 12 : cell.tree.size >= 25 ? 8 : 5;
+      const left = x + Math.floor((TILE - canopy) / 2);
+      ctx.fillStyle = '#754d39'; ctx.fillRect(x + 9, y + 11, 3, 7);
+      ctx.fillStyle = cell.tree.health < 40 ? '#7c8560' : cell.tree.size < 25 ? '#83ab69' : '#285b48';
+      ctx.fillRect(left, y + 4, canopy, 5);
+      ctx.fillRect(left + 2, y + 1, canopy - 4, 3);
+      ctx.fillRect(left + 2, y + 9, canopy - 4, 3);
     }
     if (cell.terrain === 'hill') {
       ctx.fillStyle = '#a9aa8d';

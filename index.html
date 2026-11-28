@@ -20,15 +20,16 @@
         <section class="panel world-panel">
           <div class="section-heading"><span class="eyebrow">WORLD STATUS</span><h2>世界狀態</h2></div>
           <div class="era-card"><div><span class="era-label">當前年代</span><strong id="era">原始聚落</strong></div><span class="era-symbol">◈</span></div>
-          <div class="world-facts"><div><span>紀年</span><strong id="date">第 1 年 · 春</strong></div><div><span>天氣</span><strong id="weather">☀ 晴朗</strong></div><div><span>村落糧食</span><strong id="food">75</strong></div></div>
+          <div class="world-facts"><div><span>紀年</span><strong id="date">第 1 年 · 春</strong></div><div><span>天氣與氣溫</span><strong id="weather">☀ 晴朗</strong></div><div><span>村落糧食</span><strong id="food">75</strong></div><div><span>木材 / 種子</span><strong id="materials">12 / 6</strong></div><div><span>農田</span><strong id="farmPlots">0</strong></div><div><span>島上樹木</span><strong id="treeCount">0</strong></div></div>
         </section>
         <section class="panel population-panel">
           <div class="section-heading"><span class="eyebrow">LIFE ON THE ISLAND</span><h2>島嶼生命</h2></div>
           <div class="population-row human-row"><span class="creature-symbol human-symbol">♟</span><span class="creature-name">人類<small>聚落居民</small></span><strong id="humanCount">16</strong></div>
           <div class="population-row"><span class="creature-symbol deer-symbol">◆</span><span class="creature-name">鹿<small>草食動物</small></span><strong id="deerCount">42</strong></div>
           <div class="population-row"><span class="creature-symbol boar-symbol">●</span><span class="creature-name">野豬<small>雜食動物</small></span><strong id="boarCount">24</strong></div>
-          <div class="population-row"><span class="creature-symbol wolf-symbol">▲</span><span class="creature-name">狼<small>掠食動物</small></span><strong id="wolfCount">4</strong></div>
+          <div class="population-row"><span class="creature-symbol wolf-symbol">▲</span><span class="creature-name">狼<small>掠食動物</small></span><strong id="wolfCount">6</strong></div>
           <div class="population-row dinosaur-row" id="dinosaurRow" hidden><span class="creature-symbol dinosaur-symbol">✦</span><span class="creature-name">恐龍<small>外來掠食者</small></span><strong id="dinosaurCount">0</strong></div>
+          <div class="life-foot"><span>平均生命 <b id="averageHealth">95</b></span><span>平均飢餓 <b id="averageHunger">20</b></span></div>
           <div class="life-foot"><span>新生 <b id="births">0</b></span><span>死亡 <b id="deaths">0</b></span></div>
         </section>
         <section class="panel chart-panel"><div class="section-heading"><span class="eyebrow">POPULATION HISTORY</span><h2>族群趨勢</h2></div><canvas id="chart" aria-label="人類與動物人口變化折線圖"></canvas><div class="chart-legend"><span class="legend-human">人類</span><span class="legend-deer">鹿</span><span class="legend-boar">野豬</span><span class="legend-wolf">狼</span></div></section>
@@ -57,7 +58,7 @@
       </aside>
     </main>
   </div>
-  <dialog id="helpDialog" class="help-dialog"><div class="dialog-header"><div><span class="eyebrow">HOW TO PLAY</span><h2>觀察一座活著的島</h2></div><button id="closeHelp" class="icon-button" aria-label="關閉說明">×</button></div><p>時間每前進一個月，植物會依天氣與水分生長；動物尋找食物、遷移與繁衍；人們採集資源、建造住處，也可能因疾病或災害死亡。</p><ul><li>用底部的速度按鈕暫停或加快時間。</li><li>選擇右側事件，再點地圖指定發生地點。</li><li>點選地圖可觀察當地環境與生命。</li><li>左側族群趨勢與右側紀錄會顯示世界的變化。</li></ul><p class="dialog-note">這是第一版原始文明模擬。人口與生態會依規則演變，文明目前可發展到火種、石器與耕作。</p></dialog>
+  <dialog id="helpDialog" class="help-dialog"><div class="dialog-header"><div><span class="eyebrow">HOW TO PLAY</span><h2>觀察一座活著的島</h2></div><button id="closeHelp" class="icon-button" aria-label="關閉說明">×</button></div><p>時間每前進一個月，植物與樹木依水分生長；動物覓食、遷移與繁衍；人們採集、狩獵、砍樹、種樹與建屋。</p><ul><li>飢餓度從 0 到 100，越高越餓；生命值降到 0 就會死亡。</li><li>用底部的速度按鈕暫停或加快時間。</li><li>選擇右側事件，再點地圖指定發生地點。</li><li>點選地圖可觀察當地的樹木、環境與生命數值。</li></ul><p class="dialog-note">這是早期文明規則系統，完整參數記錄在專案的 rules 資料夾。</p></dialog>
   <script type="module" src="./app.js"></script>
 </body>
 </html>

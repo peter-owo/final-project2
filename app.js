@@ -1,5 +1,6 @@
 import { World, SPECIES } from './sim.js';
 import { renderWorld, renderChart, tileFromPointer } from './render.js';
+import { WORLD, TERRAIN, EVENTS } from './rules/index.js';
 
 const $ = id => document.getElementById(id);
 let world = new World();
@@ -10,19 +11,24 @@ let lastFrame = performance.now();
 let accumulator = 0;
 let lastDraw = 0;
 const TICK_MS = 900;
-const eventLabels = { meteor: '隕石', dinosaur: '放出恐龍', plague: '瘟疫', fire: '野火', flood: '洪水', drought: '乾旱', storm: '暴風雨' };
+const eventLabels = { ...Object.fromEntries(Object.entries(EVENTS).map(([key, value]) => [key, value.name])), dinosaur: '放出恐龍' };
 
 function updateStats() {
   const summary = world.summary();
   $('date').textContent = `第 ${summary.year} 年 · ${summary.season}`;
-  $('weather').textContent = `${summary.weather.icon} ${summary.weather.name}`;
+  $('weather').textContent = `${summary.weather.icon} ${summary.weather.name} · ${summary.temperature}°C`;
   $('food').textContent = summary.food;
+  $('materials').textContent = `${summary.wood} / ${summary.seeds}`;
+  $('farmPlots').textContent = summary.farmPlots;
+  $('treeCount').textContent = summary.trees;
   $('era').textContent = summary.technology.farming ? '農耕聚落' : summary.technology.tools ? '石器時代' : summary.technology.fire ? '火種時代' : '原始聚落';
   $('humanCount').textContent = summary.people;
   for (const key of Object.keys(SPECIES)) $(`${key}Count`).textContent = summary.animals[key];
   $('dinosaurRow').hidden = !summary.animals.dinosaur && !world.history.some(h => h.dinosaur > 0);
   $('births').textContent = summary.births;
   $('deaths').textContent = summary.deaths;
+  $('averageHealth').textContent = summary.humanHealth;
+  $('averageHunger').textContent = summary.humanHunger;
   $('stageTitle').textContent = pendingEvent ? `選擇${eventLabels[pendingEvent]}的發生位置` : speed ? '正在觀察島嶼' : '時間已暫停';
   renderChart($('chart'), world.history);
 }
@@ -33,7 +39,7 @@ function updateLog() {
     const item = document.createElement('li');
     item.className = `log-${entry.type}`;
     const stamp = document.createElement('span');
-    stamp.textContent = `第 ${Math.floor(entry.month / 12) + 1} 年 · ${['春', '夏', '秋', '冬'][Math.floor((entry.month % 12) / 3)]}`;
+    stamp.textContent = `第 ${Math.floor(entry.month / WORLD.monthsPerYear) + 1} 年 · ${['春', '夏', '秋', '冬'][Math.floor((entry.month % WORLD.monthsPerYear) / (WORLD.monthsPerYear / 4))]}`;
     const message = document.createElement('p');
     message.textContent = entry.message;
     item.append(stamp, message);
@@ -45,7 +51,7 @@ function updateDetails() {
   if (!selected) return;
   const cell = world.getCell(selected.x, selected.y);
   if (!cell) return;
-  const terrain = { water: '海洋', sand: '海岸', grass: '草地', forest: '森林', hill: '丘陵' }[cell.terrain];
+  const terrain = TERRAIN[cell.terrain].name;
   const localPeople = world.people.filter(p => p.x === cell.x && p.y === cell.y);
   const animals = Object.keys(SPECIES).map(key => `${SPECIES[key].name} ${world.animals.filter(a => a.species === key && a.x === cell.x && a.y === cell.y).length}`).filter(text => !text.endsWith(' 0'));
   const details = $('tileDetails');
@@ -56,8 +62,16 @@ function updateDetails() {
   if (cell.terrain === 'water') { const note = document.createElement('p'); note.textContent = '海水環繞島嶼，陸地生命無法在這裡定居。'; details.append(note); return; }
   add('植被', `${Math.round(cell.plants)} / ${Math.round(cell.fertility * 100)}`);
   add('水分', `${Math.round(cell.moisture)}%`);
+  add('樹木', cell.tree ? `${Math.round(cell.tree.age)} 月 · 生命 ${Math.round(cell.tree.health)} · 大小 ${Math.round(cell.tree.size)}` : '無');
   add('人類', `${localPeople.length} 人`);
+  if (localPeople.length) {
+    add('當地平均生命', Math.round(localPeople.reduce((sum, person) => sum + person.health, 0) / localPeople.length));
+    add('當地平均飢餓', Math.round(localPeople.reduce((sum, person) => sum + person.hunger, 0) / localPeople.length));
+    add('當地行動', localPeople.map(person => person.task).slice(0, 3).join('、'));
+  }
   add('動物', animals.join(' · ') || '無');
+  const localAnimals = world.animals.filter(animal => animal.x === cell.x && animal.y === cell.y);
+  if (localAnimals.length) add('動物平均生命 / 飢餓', `${Math.round(localAnimals.reduce((sum, animal) => sum + animal.health, 0) / localAnimals.length)} / ${Math.round(localAnimals.reduce((sum, animal) => sum + animal.hunger, 0) / localAnimals.length)}`);
   if (cell.hazard) add('環境', { fire: '野火', flood: '淹水', crater: '隕石坑' }[cell.hazard]);
   if (cell.settlement) add('地標', '人類聚落');
 }
@@ -95,9 +109,9 @@ $('worldCanvas').addEventListener('click', event => {
 
 $('worldCanvas').addEventListener('pointermove', event => {
   const tile = tileFromPointer($('worldCanvas'), event);
-  $('coordinate').textContent = world.getCell(tile.x, tile.y) ? `${tile.x}, ${tile.y} · ${world.isLand(tile.x, tile.y) ? '陸地' : '海洋'}` : '44 × 32 格';
+  $('coordinate').textContent = world.getCell(tile.x, tile.y) ? `${tile.x}, ${tile.y} · ${world.isLand(tile.x, tile.y) ? '陸地' : '海洋'}` : `${WORLD.width} × ${WORLD.height} 格`;
 });
-$('worldCanvas').addEventListener('pointerleave', () => { $('coordinate').textContent = '44 × 32 格'; });
+$('worldCanvas').addEventListener('pointerleave', () => { $('coordinate').textContent = `${WORLD.width} × ${WORLD.height} 格`; });
 
 $('resetBtn').addEventListener('click', () => {
   world = new World(); selected = null; pendingEvent = null; accumulator = 0;
