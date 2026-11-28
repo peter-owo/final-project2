@@ -111,6 +111,15 @@ export class World {
     const [dx, dy] = options[Math.floor(this.rand() * options.length)];
     agent.x += dx; agent.y += dy;
   }
+  flee(agent, threat) {
+    const options = [[1, 0], [-1, 0], [0, 1], [0, -1]]
+      .map(([dx, dy]) => this.getCell(agent.x + dx, agent.y + dy))
+      .filter(cell => cell && cell.terrain !== 'water' && cell.hazard !== 'fire');
+    options.sort((a, b) => distance(b, threat) - distance(a, threat));
+    if (options.length && distance(options[0], threat) > distance(agent, threat)) {
+      agent.x = options[0].x; agent.y = options[0].y;
+    }
+  }
   nearby(list, agent, radius, predicate = () => true) {
     return list.filter(item => item.id !== agent.id && distance(item, agent) <= radius && predicate(item));
   }
@@ -148,8 +157,10 @@ export class World {
       person.energy -= this.weather === 'cold' ? 8 : 5;
       if (person.disease > 0) { person.disease--; person.health -= 6 + this.rand() * 7; person.task = '生病'; }
       const cell = this.getCell(person.x, person.y);
+      const dinosaur = this.nearby(this.animals, person, 3, a => a.species === 'dinosaur')[0];
       if (cell.hazard === 'fire') { person.health -= 30; person.task = '逃離野火'; this.moveToward(person, this.village, 1); }
       else if (cell.hazard === 'flood') { person.health -= 15; person.task = '躲避洪水'; this.moveToward(person, this.village, 1); }
+      else if (dinosaur) { this.flee(person, dinosaur); person.task = '逃離恐龍'; }
       else if (person.energy < 38 && distance(person, this.village) <= 2 && this.village.food > 0) {
         const food = Math.min(12, this.village.food);
         this.village.food -= food; person.energy = clamp(person.energy + food * 2.3, 0, 100); person.task = '取用儲糧';
@@ -207,6 +218,10 @@ export class World {
           this.moveToward(animal, prey);
           if (distance(animal, prey) <= 1 && this.rand() < 0.40) { prey.health -= animal.species === 'dinosaur' ? 110 : 45; animal.energy = clamp(animal.energy + 34, 0, 100); }
         } else this.wander(animal);
+        if (animal.species === 'dinosaur') {
+          const human = this.nearby(this.people, animal, 1)[0];
+          if (human && this.rand() < 0.35) human.health -= 35;
+        }
       } else if (cell.plants > 3) {
         const eaten = Math.min(cell.plants, species.food);
         cell.plants -= eaten; animal.energy = clamp(animal.energy + eaten * 2.1, 0, 100);

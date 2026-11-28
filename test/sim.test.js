@@ -58,3 +58,13 @@ test('meteor damages nearby organisms and dinosaur event creates a breeding pair
   assert.equal(world.population('dinosaur'), 2);
   assert.deepEqual(new Set(world.animals.filter(a => a.species === 'dinosaur').map(a => a.sex)), new Set(['m', 'f']));
 });
+
+test('people flee from a nearby dinosaur', () => {
+  const world = new World(19);
+  const person = world.people[0];
+  world.animals = [world.makeAnimal('dinosaur', person.x, person.y, 40, 'm')];
+  const start = { x: person.x, y: person.y };
+  world.updatePeople();
+  assert.equal(person.task, '逃離恐龍');
+  assert.ok(Math.abs(person.x - start.x) + Math.abs(person.y - start.y) > 0);
+});
