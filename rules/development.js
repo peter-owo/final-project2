@@ -1,0 +1,27 @@
+// Monthly planning uses observed production and consumption. No resource is created here.
+export const DEVELOPMENT = {
+  historyMonths: 8,
+  reserveMonths: 3,
+  expectedNutritionPerPerson: 18,
+  expectedFieldNutritionPerMonth: 17,
+  minimumFieldNutritionPerMonth: 8,
+  futurePopulationFactor: 1.12,
+  maximumNewFieldsPerReview: 3,
+  farmWorkDays: 8,
+  clearingWorkDays: 5,
+  clearingRadius: 9,
+  workerHungerLimit: 75,
+  workerHealthMinimum: 45,
+  shortageWorkerShare: 0.25,
+  normalWorkerShare: 0.45,
+  fieldSiteRadius: 11,
+  defenseReserveMonths: 1,
+  colonizationReserveMonths: 2,
+  parentMinimumResidents: 28,
+  minimumColonyWorkers: 6,
+  minimumColonyFarmers: 2,
+  supportFoodUnits: 8,
+  supportWood: 8,
+  supportSeeds: 2,
+  supportTravelDays: 90
+};

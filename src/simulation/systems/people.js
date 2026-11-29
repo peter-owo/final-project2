@@ -47,10 +47,27 @@ export const peopleSystem = {
       else if (this.cargoAmount(person) >= 6 && distance(person, this.village) > 1) { this.moveToward(person, this.village, 1); person.task = '運送物資'; }
       else if (person.health < ACTIONS.rest.whenHealthBelow && person.hunger < ACTIONS.rest.maximumHunger) { person.health += ACTIONS.rest.healthRecovery; person.task = '休養'; }
       else if (person.expeditionId != null) { person.task = '遠征探索中'; }
+      else if (person.supportId != null) { person.task = '運送聚落支援物資'; }
       else if (person.hunger > ACTIONS.eatStoredFood.seekWhenHungerAbove && house && this.totalFood() > 0 && distance(person, house) <= ACTIONS.eatStoredFood.houseReach) {
         this.eatStoredFood(person);
+        const role = this.village.development?.jobs?.[person.id];
+        if (role === 'farm' && this.village.fields.some(field => field.lastWorkedMonth !== this.month) && this.totalFood() < this.storageCapacity() * 0.9) this.farm(person);
+        else if (role === 'husbandry' && person.animalObservations >= 2 && person.hunger < 55) this.manageHusbandry(person);
       } else if (person.hunger > ACTIONS.eatStoredFood.seekWhenHungerAbove && house && this.totalFood() > 0) {
         this.moveToward(person, house, 1); person.hunger += ACTIONS.walk.hungerCost; person.task = '前往房子進食';
+      } else if (this.village.development?.jobs?.[person.id] === 'project' && this.village.development.projects.length) {
+        person.task = '參與聚落共同工程';
+      } else if (this.village.development?.jobs?.[person.id] === 'build' && (this.village.construction.length || this.village.penConstruction.length || this.village.defenseProjects.length)) {
+        person.task = '聚落施工';
+      } else if (this.village.development?.jobs?.[person.id] === 'husbandry' && person.animalObservations >= 2 && person.hunger < 55 && this.manageHusbandry(person)) {
+        // A keeper follows up on pens, feed, captures, and breeding needs.
+      } else if (this.village.development?.jobs?.[person.id] === 'farm' && this.village.fields.length && person.hunger < ACTIONS.farm.maximumWorkerHunger && distance(person, this.village) > ACTIONS.farm.workRadius) {
+        this.moveToward(person, this.village, 1); person.onExpedition = true; person.task = '返回農田工作';
+      } else if (this.village.development?.jobs?.[person.id] === 'farm' && this.village.fields.some(field => field.lastWorkedMonth !== this.month) && this.totalFood() < this.storageCapacity() * 0.9 && this.farm(person)) {
+        // Assigned farmers maintain existing fields before optional tasks.
+      } else if (this.village.development?.jobs?.[person.id] === 'hunt' && huntTarget && person.hunger < ACTIONS.hunt.maximumHunterHunger) {
+        if (distance(person, huntTarget) <= ACTIONS.hunt.searchRadius) { this.hunt(person, huntTarget); person.lastHuntMonth = this.month; }
+        else { for (let i = 0; i < ACTIONS.hunt.trackingSteps; i++) this.moveToward(person, huntTarget, 1); person.hunger += ACTIONS.walk.hungerCost * ACTIONS.hunt.trackingSteps; person.task = '追蹤獵物'; person.onExpedition = true; }
       } else if (person.plan && this.advanceExperiment(person)) {
         // Long-running experiments survive interruptions caused by hunger or danger.
       } else if (!person.plan && researchOptions[0]?.utility > 0.55 && this.startExperiment(person, researchOptions[0].kind) && this.advanceExperiment(person)) {
@@ -70,7 +87,7 @@ export const peopleSystem = {
         // Damaged buildings are repaired before new construction.
       } else if (person.hunger < ACTIONS.buildShelter.maximumWorkerHunger && this.rand() < ACTIONS.buildShelter.selectionChance && this.buildShelter(person)) {
         // The action method checks housing demand and location.
-      } else if (this.knows(person, 'farming') && this.shouldExpandFarm() && person.hunger < ACTIONS.openFarmPlot.maximumWorkerHunger && this.rand() < ACTIONS.openFarmPlot.selectionChance && this.openFarmPlot(person)) {
+      } else if (!this.village.development && this.knows(person, 'farming') && this.shouldExpandFarm() && person.hunger < ACTIONS.openFarmPlot.maximumWorkerHunger && this.rand() < ACTIONS.openFarmPlot.selectionChance && this.openFarmPlot(person)) {
         // Additional fields need both materials and a local worker.
       } else if (this.village.wood < 28 && (this.village.timberWorkersThisMonth || 0) < Math.max(1, Math.ceil(this.residents(this.village).length * 0.15)) && person.hunger < ACTIONS.chopTree.maximumWorkerHunger && this.nearbyCells(this.village, 8, tile => tile.tree?.size >= TREE.minimumChopSize).length) {
         const timber = this.nearbyCells(this.village, 8, tile => tile.tree?.size >= TREE.minimumChopSize).sort((a, b) => distance(a, person) - distance(b, person))[0];
@@ -135,7 +152,13 @@ export const peopleSystem = {
         const residents = this.residents(this.village);
         const adults = residents.filter(member => member.age >= SOCIAL.childWorkAgeMonths && member.health > 50).length;
         const dependents = residents.length - residents.filter(member => member.age >= SOCIAL.childWorkAgeMonths).length;
-        const supported = this.storedNutrition() > residents.length * Math.max(18, HUMAN.foodReserveNutritionPerPerson) && dependents < adults * 0.5;
+        const recent = (this.village.economyHistory || []).slice(-6);
+        const produced = recent.reduce((sum, entry) => sum + entry.foodIn, 0);
+        const consumed = recent.reduce((sum, entry) => sum + entry.eaten, 0);
+        const sustainedSurplus = recent.length >= 6 && produced > consumed * 1.25 && consumed > 0;
+        const recentConsumption = this.village.development?.farm?.actualConsumption || residents.length * HUMAN.foodReserveNutritionPerPerson;
+        const reserveNeeded = sustainedSurplus ? Math.max(residents.length * 12, recentConsumption * 1.25) : residents.length * Math.max(18, HUMAN.foodReserveNutritionPerPerson);
+        const supported = this.storedNutrition() > reserveNeeded && dependents < adults * 0.5;
         const shelterFactor = this.homeOf(person) ? 1 : 0.5;
         if (partner && supported && this.rand() < HUMAN.pregnancyChance * shelterFactor) {
           person.pregnant = HUMAN.gestationMonths;
@@ -184,12 +207,12 @@ export const peopleSystem = {
         animal.task = '尋找草地';
       }
     }
-    for (const place of this.settlements) { for (const site of place.construction) site.workers = 0; for (const site of place.penConstruction) site.workers = 0; for (const site of place.defenseProjects) site.workers = 0; }
+    for (const place of this.settlements) { for (const site of place.construction) site.workers = 0; for (const site of place.penConstruction) site.workers = 0; for (const site of place.defenseProjects) site.workers = 0; for (const site of place.development?.projects || []) site.workers = 0; }
     for (const person of this.people) {
       if (person.health <= 0) continue;
       this.village = this.settlementOf(person);
       if (person.age < SOCIAL.childWorkAgeMonths) continue;
-      if (person.expeditionId != null) continue;
+      if (person.expeditionId != null || person.supportId != null) continue;
       if (this.cargoAmount(person) > 0) {
         for (let step = 0; step < DAY.dayTravel && distance(person, this.village) > 1; step++) this.moveToward(person, this.village, 1);
         this.deliverCargo(person);
@@ -197,7 +220,15 @@ export const peopleSystem = {
         continue;
       }
       if (person.longTask) continue;
-      if (this.workDefense(person)) continue;
+      if (this.workDevelopment(person)) continue;
+      const assignedRole = this.village.development?.jobs?.[person.id];
+      if (this.village.development?.jobs?.[person.id] === 'farm' && distance(person, this.village) > ACTIONS.farm.workRadius) {
+        for (let step = 0; step < DAY.dayTravel && distance(person, this.village) > ACTIONS.farm.workRadius; step++) this.moveToward(person, this.village, 1);
+        person.onExpedition = distance(person, this.village) > ACTIONS.farm.workRadius;
+        person.task = '返回農田工作';
+        continue;
+      }
+      if ((!assignedRole || assignedRole === 'build') && this.workDefense(person)) continue;
       if (person.onExpedition && !person.longTask) {
         if (person.task === '尋找木材') {
           const timber = this.nearbyCells(this.village, 8, tile => tile.tree?.size >= TREE.minimumChopSize).sort((a, b) => distance(a, person) - distance(b, person))[0];
@@ -223,15 +254,15 @@ export const peopleSystem = {
         continue;
       }
       const penSite = this.village.penConstruction.find(project => project.workers < HUSBANDRY.pen.workers && distance(person, project) <= ACTIONS.buildShelter.workRadius);
-      if (penSite && person.hunger < ACTIONS.buildShelter.maximumWorkerHunger) {
+      if (penSite && (!assignedRole || assignedRole === 'build') && person.hunger < ACTIONS.buildShelter.maximumWorkerHunger) {
         for (let step = 0; step < DAY.dayTravel && distance(person, penSite) > 1; step++) this.moveToward(person, penSite, 1);
-        if (distance(person, penSite) <= 1) { penSite.progress++; penSite.workers++; person.hunger += ACTIONS.buildShelter.hungerCost / DAY.daysPerMonth; person.task = '施工：木柵圈'; }
+        if (distance(person, penSite) <= 1) { penSite.progress++; penSite.workers++; (penSite.participants ||= []).includes(person.id) || penSite.participants.push(person.id); person.hunger += ACTIONS.buildShelter.hungerCost / DAY.daysPerMonth; person.task = '施工：木柵圈'; }
         continue;
       }
       const site = this.village.construction.find(project => project.workers < BUILDINGS[project.type].workers && distance(person, project) <= ACTIONS.buildShelter.workRadius);
-      if (site && person.hunger < ACTIONS.buildShelter.maximumWorkerHunger) {
+      if (site && (!assignedRole || assignedRole === 'build') && person.hunger < ACTIONS.buildShelter.maximumWorkerHunger) {
         for (let step = 0; step < DAY.dayTravel && distance(person, site) > 1; step++) this.moveToward(person, site, 1);
-        if (distance(person, site) <= 1) { site.progress++; site.workers++; person.hunger += ACTIONS.buildShelter.hungerCost / DAY.daysPerMonth; person.task = `施工：${BUILDINGS[site.type].name}`; }
+        if (distance(person, site) <= 1) { site.progress++; site.workers++; (site.participants ||= []).includes(person.id) || site.participants.push(person.id); person.hunger += ACTIONS.buildShelter.hungerCost / DAY.daysPerMonth; person.task = `施工：${BUILDINGS[site.type].name}`; }
       } else if (person.workX !== undefined && !['休養', '生病', '在房子進食'].includes(person.task)) {
         const target = { x: person.workX, y: person.workY };
         for (let step = 0; step < DAY.dayTravel && distance(person, target) > 0; step++) this.moveToward(person, target, 1);

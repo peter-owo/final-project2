@@ -1,4 +1,4 @@
-import { DEFENSE, LIFE, SPECIES, DAY } from '../../../rules/index.js';
+import { DEFENSE, DEVELOPMENT, LIFE, SPECIES, DAY } from '../../../rules/index.js';
 import { clamp, distance } from '../math.js';
 
 export const defenseSystem = {
@@ -68,6 +68,7 @@ export const defenseSystem = {
     const cropLoss = this.observedThreat(person, 'crop-loss');
     const attacks = this.observedThreat(person, 'attack') + this.observedThreat(person, 'predator');
     if (cropLoss < DEFENSE.farmLossToAct && attacks < DEFENSE.attackToAct) return false;
+    if ((this.village.development?.farm?.reserveMonths ?? 2) < DEVELOPMENT.defenseReserveMonths && attacks < 2) return false;
     const damagedField = this.village.fields.find(field => (field.damage || 0) > 0 && this.defenseSite('cropFence', field));
     if (!damagedField && attacks < DEFENSE.attackToAct) return false;
     let kind = cropLoss >= DEFENSE.farmLossToAct && damagedField ? 'cropFence' : attacks >= 3 ? 'wall' : 'houseBarrier';
@@ -78,9 +79,12 @@ export const defenseSystem = {
     const wallCount = this.landCells().filter(cell => cell.barrier?.settlementId === this.village.id && (cell.barrier.kind === 'wall' || cell.barrier.kind === 'gate')).length;
     if (kind === 'wall' && wallCount === 0) kind = 'gate';
     const rule = DEFENSE.kinds[kind];
+    const avoidedLoss = cropLoss * 5 + attacks * 12;
+    const cost = rule.wood + rule.thatch * 0.5 + rule.stone * 2 + DEFENSE.projectWork / 4 + DEFENSE.wearPerMonth;
+    if (avoidedLoss < cost) return false;
     if (this.village.wood < rule.wood || this.village.thatch < rule.thatch || this.village.stone < rule.stone) return false;
     this.village.wood -= rule.wood; this.village.thatch -= rule.thatch; this.village.stone -= rule.stone;
-    this.village.defenseProjects.push({ id: ++this.id, kind, x: site.x, y: site.y, progress: 0, workers: 0, settlementId: this.village.id });
+    this.village.defenseProjects.push({ id: ++this.id, kind, x: site.x, y: site.y, progress: 0, work: DEFENSE.projectWork, materials: { wood: rule.wood, thatch: rule.thatch, stone: rule.stone }, expectedBenefit: avoidedLoss, participants: [], workers: 0, settlementId: this.village.id });
     this.log(`${person.id} 號村民因觀察到損失，開始建造${rule.name}。`, 'defense', { action: 'defense-start', actorId: person.id, projectId: this.id, kind, x: site.x, y: site.y });
     return true;
   },
@@ -88,7 +92,7 @@ export const defenseSystem = {
     const project = this.village.defenseProjects.find(site => site.workers < DEFENSE.projectWorkers && distance(person, site) <= 20);
     if (!project || person.hunger >= 65) return false;
     for (let step = 0; step < DAY.dayTravel && distance(person, project) > 1; step++) this.moveToward(person, project, 1);
-    if (distance(person, project) <= 1) { project.progress++; project.workers++; person.hunger = clamp(person.hunger + DEFENSE.workerHunger, 0, LIFE.maximumHunger); person.task = `施工：${DEFENSE.kinds[project.kind].name}`; }
+    if (distance(person, project) <= 1) { project.progress++; project.workers++; (project.participants ||= []).includes(person.id) || project.participants.push(person.id); person.hunger = clamp(person.hunger + DEFENSE.workerHunger, 0, LIFE.maximumHunger); person.task = `施工：${DEFENSE.kinds[project.kind].name}`; }
     else person.task = '前往防禦工地';
     return true;
   },

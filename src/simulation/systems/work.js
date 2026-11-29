@@ -72,12 +72,15 @@ export const workSystem = {
     const residents = this.residents(this.village).length;
     const plannedHousing = this.village.construction.reduce((sum, site) => sum + BUILDINGS[site.type].residents, 0);
     const plannedStorage = this.village.construction.reduce((sum, site) => sum + BUILDINGS[site.type].storage, 0);
-    const needed = this.housingCapacity() + plannedHousing < residents + 2 || (this.village.fields.length > 0 && this.storageCapacity() + plannedStorage < residents * 4);
+    const needsHousing = this.housingCapacity() + plannedHousing < residents + 2;
+    const needsStorage = this.village.fields.length > 0 && this.storageCapacity() + plannedStorage < residents * 5;
+    const needed = needsHousing || needsStorage;
     const site = this.findHouseSite();
-    const type = ['stone', 'wood', 'thatch'].find(key => Object.entries(BUILDINGS[key].materials).every(([resource, amount]) => this.village[resource] >= amount));
+    const affordable = key => Object.entries(BUILDINGS[key].materials).every(([resource, amount]) => this.village[resource] >= amount);
+    const type = !needsHousing && needsStorage && affordable('granary') ? 'granary' : ['stone', 'wood', 'thatch'].find(affordable);
     if (!site || !needed || !type || person.hunger >= ACTIONS.buildShelter.maximumWorkerHunger || distance(person, this.village) > ACTIONS.buildShelter.workRadius) return false;
     for (const [resource, amount] of Object.entries(BUILDINGS[type].materials)) this.village[resource] -= amount;
-    this.village.construction.push({ id: ++this.id, type, x: site.x, y: site.y, progress: 0, workers: 0 });
+    this.village.construction.push({ id: ++this.id, type, x: site.x, y: site.y, progress: 0, work: BUILDINGS[type].work, materials: { ...BUILDINGS[type].materials }, expectedBenefit: needsHousing ? BUILDINGS[type].residents : BUILDINGS[type].storage, participants: [], workers: 0 });
     person.hunger = clamp(person.hunger + ACTIONS.buildShelter.hungerCost, 0, LIFE.maximumHunger);
     person.task = `建造${BUILDINGS[type].name}`;
     this.log(`村民在 (${site.x}, ${site.y}) 開始建造${BUILDINGS[type].name}；材料已投入。`, 'normal');

@@ -91,8 +91,17 @@ export function loadWorld(snapshot) {
   const husbandryState = snapshot.version < 4 ? upgradeV3(socialState) : socialState;
   const phaseFiveState = snapshot.version < 5 ? upgradeV4(husbandryState) : husbandryState;
   const state = snapshot.version < 6 ? upgradeV5(phaseFiveState) : phaseFiveState;
-  state.timberWorkersThisMonth ??= 0;
   if (snapshot.version === SAVE_VERSION && JSON.stringify(state.village) !== JSON.stringify(state.settlements?.[0])) throw new Error('World validation failed: inconsistent primary settlement');
+  state.timberWorkersThisMonth ??= 0;
+  state.supportConvoys ??= [];
+  for (const place of state.settlements || []) {
+    place.economyHistory ??= [];
+    place.development ??= { projects: [], goal: '維持生存', needs: {}, jobs: {}, farm: {} };
+    place.parentId ??= null;
+    place.stage ??= place.parentId ? 'dependent' : 'independent';
+  }
+  for (const person of state.people || []) person.supportId ??= null;
+  state.village = structuredClone(state.settlements[0]);
   const world = new World(state.seed, { width: state.width, height: state.height });
   for (const key of Object.keys(world)) {
     if (!Object.hasOwn(state, key)) throw new Error(`World save is missing ${key}`);

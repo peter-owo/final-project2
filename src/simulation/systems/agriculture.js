@@ -30,15 +30,13 @@ export const agricultureSystem = {
   },
 
   shouldExpandFarm() {
-    if (this.village.fields.length * CROPS.peopleSupportedPerField >= this.residents(this.village).length) return false;
-    const wildPrey = this.animals.filter(animal => (animal.species === 'deer' || animal.species === 'boar') && animal.health > 0 && animal.enclosureId == null && distance(animal, this.village) <= ACTIONS.hunt.scoutRadius).length;
-    const nutritionPerPerson = this.storedNutrition() / Math.max(1, this.residents(this.village).length);
-    return wildPrey < this.residents(this.village).length * CROPS.minimumWildPreyPerPerson || nutritionPerPerson < CROPS.minimumStoredNutritionPerPerson;
+    if (this.village.development?.month === this.month) return this.village.development.needs.farm > 0;
+    return this.residents(this.village).length > 0 && this.storedNutrition() < this.residents(this.village).length * CROPS.minimumStoredNutritionPerPerson;
   },
 
   openFarmPlot(person) {
     if (!this.knows(person, 'farming') || person.hunger >= ACTIONS.openFarmPlot.maximumWorkerHunger || distance(person, this.village) > ACTIONS.openFarmPlot.workRadius) return false;
-    if (this.village.fields.length * CROPS.peopleSupportedPerField >= this.residents(this.village).length || this.village.wood < CROPS.plotWoodCost || this.village.seeds < CROPS.plotSeedCost) return false;
+    if (this.village.wood < CROPS.plotWoodCost || this.village.seeds < CROPS.plotSeedCost) return false;
     const sites = this.nearbyCells(this.village, CROPS.plotRadius, cell => (cell.terrain === 'grass' || cell.terrain === 'valley') && !cell.hazard && !cell.barrier && !cell.tree && !cell.settlement && !this.village.fields.some(field => field.x === cell.x && field.y === cell.y) && !this.penAt(cell.x, cell.y) && !this.village.penConstruction.some(site => distance(site, cell) <= 1) && !this.village.houses.some(house => house.x === cell.x && house.y === cell.y) && !this.village.construction.some(site => site.x === cell.x && site.y === cell.y));
     sites.sort((a, b) => b.fertility * b.moisture - a.fertility * a.moisture);
     const cell = sites.find(site => this.pathStep(this.village, site));
@@ -55,12 +53,14 @@ export const agricultureSystem = {
 
   farm(person) {
     if (!this.knows(person, 'farming') || this.village.fields.every(field => field.lastWorkedMonth === this.month) || distance(person, this.village) > ACTIONS.farm.workRadius || person.hunger >= ACTIONS.farm.maximumWorkerHunger) return false;
-    const candidates = this.village.fields.filter(field => field.lastWorkedMonth !== this.month).sort((a, b) => (a.phase === 'ripe' ? -2 : a.phase === 'fallow' ? -1 : 0) - (b.phase === 'ripe' ? -2 : b.phase === 'fallow' ? -1 : 0));
+    const sowLimit = Math.max(1, Math.ceil(this.village.fields.length / 5));
+    const candidates = this.village.fields.filter(field => field.lastWorkedMonth !== this.month && (field.phase !== 'fallow' || (this.village.sownThisMonth || 0) < sowLimit)).sort((a, b) => (a.phase === 'ripe' ? -2 : a.phase === 'fallow' ? -1 : 0) - (b.phase === 'ripe' ? -2 : b.phase === 'fallow' ? -1 : 0));
     const field = candidates[0];
     if (!field) return false;
     if (field.phase === 'fallow') {
       if (this.village.seeds < CROPS.seedCost) return false;
       this.village.seeds -= CROPS.seedCost;
+      this.village.sownThisMonth = (this.village.sownThisMonth || 0) + 1;
       field.phase = 'growing'; field.age = 0; field.growth = 0; field.viability = 1; field.damage = 0; field.care = 0; field.ripeAge = 0;
       person.task = '播種';
     } else if (field.phase === 'ripe') {
@@ -68,6 +68,7 @@ export const agricultureSystem = {
       const harvest = Math.max(0, CROPS.maximumYield * field.viability * clamp(field.growth / CROPS.growthMonths, 0, 1.2) * (field.soil / 100) * clamp(cell.fertility / TERRAIN[cell.terrain].fertility, 0.2, 1.2));
       if (harvest >= CROPS.minimumHarvest) {
         this.storeFood('grain', harvest);
+        this.village.harvestNutritionThisMonth = (this.village.harvestNutritionThisMonth || 0) + harvest * 9;
         this.village.seeds += CROPS.seedReturn;
         this.log(`${person.id} 號村民從 (${field.x}, ${field.y}) 收成 ${harvest.toFixed(1)} 單位穀物。`, 'food', { actorId: person.id, x: field.x, y: field.y, amount: harvest, action: 'harvest' });
       }

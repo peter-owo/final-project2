@@ -55,13 +55,13 @@ export const husbandrySystem = {
   },
 
   startPenConstruction(person) {
-    const lastLoss = this.logs.find(event => event.action === 'pen-destroyed' || event.action === 'pen-abandoned');
+    const lastLoss = this.logs.find(event => (event.action === 'pen-destroyed' || event.action === 'pen-abandoned') && (!event.settlementId || event.settlementId === this.village.id));
     if (lastLoss && this.month - lastLoss.month < HUSBANDRY.rebuildCooldownMonths) return false;
     if (person.age < SOCIAL.childWorkAgeMonths || person.hunger >= ACTIONS.buildShelter.maximumWorkerHunger || this.village.enclosures.length + this.village.penConstruction.length >= Math.max(2, Math.ceil(this.residents(this.village).length / 3)) || this.storedNutrition() < this.residents(this.village).length * HUSBANDRY.penBuildFoodReserve || this.animals.filter(animal => ['deer', 'boar'].includes(animal.species) && animal.health > 0).length < HUSBANDRY.penBuildAnimalMinimum) return false;
     const site = this.findPenSite(person, true);
     if (!site || distance(person, site) > 5 || Object.entries(HUSBANDRY.pen.materials).some(([kind, amount]) => this.village[kind] < amount)) return false;
     for (const [kind, amount] of Object.entries(HUSBANDRY.pen.materials)) this.village[kind] -= amount;
-    this.village.penConstruction.push({ id: ++this.id, x: site.x, y: site.y, progress: 0, workers: 0, managerId: person.id });
+    this.village.penConstruction.push({ id: ++this.id, x: site.x, y: site.y, progress: 0, work: HUSBANDRY.pen.work, materials: { ...HUSBANDRY.pen.materials }, expectedBenefit: HUSBANDRY.pen.capacity, participants: [], workers: 0, managerId: person.id });
     person.hunger = clamp(person.hunger + ACTIONS.buildShelter.hungerCost, 0, LIFE.maximumHunger);
     person.task = '籌建木柵圈';
     this.log(`${person.id} 號村民在 (${site.x}, ${site.y}) 投入木頭與茅草，開始建造木柵圈。`, 'husbandry', { actorId: person.id, action: 'pen-start', x: site.x, y: site.y });
@@ -117,6 +117,7 @@ export const husbandrySystem = {
     if (herd.length <= 2 || !hasPair(animal.species)) return false;
     const produced = HUSBANDRY.slaughterYield[animal.species] * Math.min(1, Math.max(0.3, animal.health / LIFE.maximumHealth));
     const stored = this.storeFood('meat', produced, { animalId: animal.id, penId: pen.id });
+    this.village.livestockNutritionThisMonth = (this.village.livestockNutritionThisMonth || 0) + stored * 24;
     animal.health = 0;
     this.animals = this.animals.filter(item => item !== animal);
     this.animalDeathsThisMonth[animal.species] = (this.animalDeathsThisMonth[animal.species] || 0) + 1;
@@ -193,11 +194,30 @@ export const husbandrySystem = {
   manageHusbandry(person) {
     if (person.longTask || person.plan || person.age < SOCIAL.childWorkAgeMonths) return false;
     const pens = this.village.enclosures.filter(pen => pen.health > 0);
-    if (!this.village.penConstruction.length && pens.length < Math.max(2, Math.ceil(this.residents(this.village).length / 3)) && (!pens.length || pens.every(pen => this.penOccupancy(pen) >= 2)) && this.rand() < HUSBANDRY.penBuildChance && this.startPenConstruction(person)) return true;
+    const productive = pens.filter(pen => this.penOccupancy(pen) >= 2);
+    const vacant = pens.filter(pen => this.penOccupancy(pen) === 0);
+    const expansionUseful = !pens.length || productive.some(pen => this.penLoad(pen) >= HUSBANDRY.pen.capacity - 0.5) && vacant.length < 2;
+    if (!this.village.penConstruction.length && expansionUseful && pens.length < Math.max(2, Math.ceil(this.residents(this.village).length / 3)) && this.rand() < HUSBANDRY.penBuildChance && this.startPenConstruction(person)) return true;
     const damaged = pens.find(pen => pen.health < HUSBANDRY.pen.health * HUSBANDRY.repairBelowFraction && this.village.wood >= HUSBANDRY.repairWood && (this.penOccupancy(pen) || this.penRestockProspect(pen) && this.captureTarget(pen, person)) && !this.people.some(other => other.longTask?.type === 'carePen' && other.longTask.kind === 'repair' && other.longTask.penId === pen.id));
     if (damaged) {
       if (distance(person, damaged) > 1) { person.longTask = { id: ++this.id, type: 'carePen', kind: 'repair', penId: damaged.id, x: damaged.x, y: damaged.y, createdDay: this.absoluteDay(), expiresDay: this.absoluteDay() + HUSBANDRY.leadTaskDays, status: 'active', progress: 0 }; person.onExpedition = true; person.task = '前往修理木柵圈'; return true; }
       return this.repairPen(person, damaged);
+    }
+    // Move a surplus animal to an understocked pen before converting it to meat.
+    const destination = pens.find(pen => this.penOccupancy(pen) < 2 && this.penHasRoom(pen));
+    if (destination) {
+      const resident = this.animals.find(animal => animal.enclosureId === destination.id && animal.health > 0);
+      const donor = pens.filter(pen => pen.id !== destination.id && this.penOccupancy(pen) >= 3).flatMap(pen => {
+        const herd = this.animals.filter(animal => animal.enclosureId === pen.id && animal.health > 0);
+        return herd.filter(animal => animal.age >= SPECIES[animal.species].maturity && (!resident || animal.species === resident.species && animal.sex !== resident.sex) && herd.some(other => other !== animal && other.species === animal.species && other.sex === 'm' && other.age >= SPECIES[other.species].maturity) && herd.some(other => other !== animal && other.species === animal.species && other.sex === 'f' && other.age >= SPECIES[other.species].maturity));
+      })[0];
+      if (donor && destination.health > 30 && this.herdSummary(destination).forage >= HUSBANDRY.minimumForage && !donor.ledById) {
+        donor.ledById = person.id; donor.ledToPenId = destination.id;
+        person.longTask = { id: ++this.id, type: 'leadAnimal', targetId: donor.id, penId: destination.id, x: destination.x, y: destination.y, createdDay: this.absoluteDay(), expiresDay: this.absoluteDay() + HUSBANDRY.leadTaskDays, status: 'active', progress: 0 };
+        person.onExpedition = true; person.task = '轉移圈養動物';
+        this.log(`${person.id} 號村民將動物 #${donor.id} 轉往圍欄 #${destination.id}。`, 'husbandry', { action: 'herd-transfer', actorId: person.id, animalId: donor.id, penId: destination.id });
+        return true;
+      }
     }
     for (const pen of pens) {
       const hungry = this.animals.find(animal => animal.enclosureId === pen.id && animal.health > 0 && animal.hunger > 25 && animal.lastFedMonth !== this.month);

@@ -3,3 +3,4 @@
 canvas#worldCanvas{image-rendering:pixelated}
 .history-actions{display:flex;justify-content:space-between;gap:8px;border-top:1px solid #ffffff1b;padding-top:10px;margin-top:5px}.history-actions .text-button{font-size:11px}.history-actions .text-button[hidden]{display:none}
 .stage-footer{height:auto;min-height:61px;gap:8px;flex-wrap:wrap}.stage-footer-right{gap:8px;flex-wrap:wrap;justify-content:flex-end}
+.settlement-plan-note { color: #9fb8bb; font-size: .72rem; line-height: 1.45; padding: .1rem 0 .55rem; border-bottom: 1px solid rgba(180,210,210,.12); }

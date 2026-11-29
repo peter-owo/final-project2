@@ -29,12 +29,27 @@ function updateSettlementStats() {
     label.textContent = place.name;
     label.style.color = place.color;
     const food = place.storage.reduce((sum, batch) => sum + batch.amount, 0);
-    value.textContent = `${world.residents(place).length} 人${place.status === 'abandoned' ? '（荒廢）' : ''} · 食物 ${food.toFixed(1)} · 農田 ${place.fields.length} · 畜欄 ${place.enclosures.length} · 技術 ${Object.values(place.knowledgeSummary || {}).filter(Boolean).length}`;
+    const plan = place.development || {};
+    const parent = world.settlements.find(other => other.id === place.parentId);
+    value.textContent = `${world.residents(place).length} 人 · ${place.stage || '獨立'}${parent ? `（${parent.name}）` : ''} · 食物 ${food.toFixed(1)} · 農田 ${place.fields.length} · 畜欄 ${place.enclosures.length}`;
     row.append(label, value); list.append(row);
+    if (plan.month != null) {
+      const note = document.createElement('div');
+      note.className = 'settlement-plan-note';
+      const active = [...(plan.projects || []).map(project => ({ ...project, label: project.kind === 'farm' ? '開田' : '清地' })), ...place.construction.map(project => ({ ...project, label: BUILDINGS[project.type].name })), ...place.penConstruction.map(project => ({ ...project, label: '畜欄' })), ...place.defenseProjects.map(project => ({ ...project, label: '防禦' }))];
+      const projects = active.map(project => `${project.label} ${project.progress}/${project.work}（${project.participants?.length || 0} 人）`).join('、') || '無';
+      const roles = plan.workforce?.roles || {};
+      note.textContent = `${plan.goal}｜瓶頸：${plan.bottleneck}｜儲糧約 ${plan.farm?.reserveMonths ?? 0} 月｜每月需求 ${plan.farm?.demand ?? 0}、農產 ${plan.farm?.harvest ?? 0}、畜產 ${plan.farm?.livestock ?? 0}、缺口 ${plan.farm?.gap ?? 0}｜可用人力 ${plan.workforce?.available ?? 0}（耕作 ${roles.farm || 0}、施工 ${(roles.project || 0) + (roles.build || 0)}、狩獵 ${roles.hunt || 0}）｜擴田 ${plan.needs?.farm ?? 0}、畜牧 ${plan.needs?.husbandry ?? 0}、防禦 ${plan.needs?.defense ?? 0}｜工程 ${projects}｜殖居：${plan.colony?.ready ? '可準備' : plan.colony?.blockers?.[0] || '未評估'}`;
+      list.append(note);
+    }
   }
   for (const team of world.expeditions.filter(item => ['outbound', 'camping', 'returning'].includes(item.status))) {
     const row = document.createElement('div');
-    row.textContent = `遠征隊 #${team.id} · ${team.memberIds.length} 人 · ${team.status} · 目標 ${team.target.x},${team.target.y}`;
+    row.textContent = `遠征隊 #${team.id} · ${team.type || '探索'} · ${team.memberIds.length} 人 · ${team.status} · 目標 ${team.target.x},${team.target.y}`;
+    list.append(row);
+  }
+  for (const convoy of world.supportConvoys?.filter(item => ['outbound', 'returning'].includes(item.status)) || []) {
+    const row = document.createElement('div'); row.textContent = `支援運輸 #${convoy.id} · ${convoy.status} · ${convoy.cargo.reduce((sum, batch) => sum + batch.amount, 0).toFixed(1)} 份食物`;
     list.append(row);
   }
 }
@@ -52,7 +67,7 @@ function updateStats() {
   $('food').textContent = `${allFood.reduce((sum, batch) => sum + batch.amount, 0).toFixed(1)} / ${places.reduce((sum, place) => sum + world.withSettlement(place, () => world.storageCapacity()), 0)}`;
   $('foodTypes').textContent = `${foodAmount('berries').toFixed(1)} / ${foodAmount('grain').toFixed(1)} / ${foodAmount('meat').toFixed(1)}`;
   $('foodFreshness').textContent = `${freshness('berries')}% / ${freshness('grain')}% / ${freshness('meat')}%`;
-  $('houses').textContent = `${allHouses.length}（${allHouses.filter(house => house.type === 'thatch').length} / ${allHouses.filter(house => house.type === 'wood').length} / ${allHouses.filter(house => house.type === 'stone').length}）`;
+  $('houses').textContent = `${allHouses.filter(house => house.type !== 'granary').length}（${allHouses.filter(house => house.type === 'thatch').length} / ${allHouses.filter(house => house.type === 'wood').length} / ${allHouses.filter(house => house.type === 'stone').length}）· 穀倉 ${allHouses.filter(house => house.type === 'granary').length}`;
   $('housing').textContent = `${summary.people - summary.homeless} / ${allHouses.reduce((sum, house) => sum + BUILDINGS[house.type].residents, 0)} · 露宿 ${summary.homeless}`;
   $('building').textContent = places.reduce((sum, place) => sum + place.construction.length, 0);
   $('materials').textContent = `${total('wood').toFixed(1)} / ${total('seeds').toFixed(1)}`;
@@ -166,6 +181,11 @@ function updateDetails() {
 
 function refresh() { updateStats(); updateLog(); updateDetails(); renderWorld($('worldCanvas'), world, selected, !!pendingEvent); }
 
+const speedControls = document.querySelector('.time-controls');
+for (const rate of [24, 48]) {
+  const button = document.createElement('button'); button.className = 'speed-button'; button.dataset.speed = String(rate); button.textContent = `${rate}×`;
+  speedControls.append(button);
+}
 document.querySelectorAll('.speed-button').forEach(button => button.addEventListener('click', () => {
   speed = Number(button.dataset.speed);
   accumulator = 0;
@@ -248,9 +268,10 @@ function animate(now) {
   const delta = Math.min(now - lastFrame, 150);
   lastFrame = now;
   if (speed) {
-    accumulator += delta * speed;
+    accumulator = Math.min(accumulator + delta * speed, TICK_MS * speed * 3);
     let steps = 0;
-    while (accumulator >= TICK_MS && steps < 12) { world.stepDay(); accumulator -= TICK_MS; steps++; }
+    const frameStart = performance.now();
+    while (accumulator >= TICK_MS && steps < Math.max(12, speed * 2) && performance.now() - frameStart < 18) { world.stepDay(); accumulator -= TICK_MS; steps++; }
     if (steps) { updateStats(); updateLog(); updateDetails(); }
   }
   if (now - lastDraw > 80) { renderWorld($('worldCanvas'), world, selected, !!pendingEvent); lastDraw = now; }

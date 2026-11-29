@@ -38,7 +38,6 @@ export const CROPS = {
   fallowSoilRecovery: 3,
   soilUseAtHarvest: 3,
   trialMinGrowth: 1.4,
-  peopleSupportedPerField: 1.5,
   minimumWildPreyPerPerson: 1.5,
   minimumStoredNutritionPerPerson: 35,
   ripeMonths: 3

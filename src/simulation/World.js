@@ -14,6 +14,7 @@ import { socialSystem } from './systems/social.js';
 import { husbandrySystem } from './systems/husbandry.js';
 import { defenseSystem } from './systems/defense.js';
 import { frontierSystem } from './systems/frontier.js';
+import { developmentSystem } from './systems/development.js';
 
 export const WIDTH = WORLD.width;
 export const HEIGHT = WORLD.height;
@@ -38,6 +39,7 @@ export class World {
     this.peopleArchive = [];
     this.animals = [];
     this.expeditions = [];
+    this.supportConvoys = [];
     this.territory = {};
     this.feedUsedThisMonth = 0;
     this.logs = [];
@@ -66,6 +68,8 @@ export class World {
     this.village.color = '#f2c77f';
     this.village.camp = null;
     this.village.knowledgeSummary = {};
+    this.village.parentId = null;
+    this.village.stage = 'independent';
     this.settlements = [this.village];
     for (const person of this.people) person.settlementId = this.village.id;
     this.log('第一批人來到島上。森林與草地已有野生動物。', 'origin');
@@ -86,7 +90,7 @@ export class World {
   seedLife() {
     const center = this.randomLand(c => c.terrain === 'grass' && distance(c, { x: this.width / 2, y: this.height / 2 }) < 8) || this.randomLand();
     center.settlement = 1;
-    this.village = { x: center.x, y: center.y, storage: [], houses: [], construction: [], fields: [], reservations: [], enclosures: [], penConstruction: [], defenseProjects: [], wood: VILLAGE.initialWood, stone: VILLAGE.initialStone, thatch: 12, seeds: VILLAGE.initialSeeds, farmPlots: 0, soil: 85 };
+    this.village = { x: center.x, y: center.y, storage: [], houses: [], construction: [], fields: [], reservations: [], enclosures: [], penConstruction: [], defenseProjects: [], economyHistory: [], development: { projects: [], goal: '維持生存', needs: {}, jobs: {}, farm: {} }, wood: VILLAGE.initialWood, stone: VILLAGE.initialStone, thatch: 12, seeds: VILLAGE.initialSeeds, farmPlots: 0, soil: 85 };
     for (let i = 0; i < VILLAGE.initialShelters; i++) {
       const site = this.findHouseSite();
       this.village.houses.push(this.makeHouse('thatch', site));
@@ -118,11 +122,11 @@ export class World {
   get season() { return ['春', '夏', '秋', '冬'][Math.floor((this.month % WORLD.monthsPerYear) / (WORLD.monthsPerYear / 4))]; }
 
   stepDay() {
-    if (this.phase === 'day') { this.advanceDay(); this.advanceSocialDay(); this.advanceExpeditionsDay(); this.phase = 'night'; }
+    if (this.phase === 'day') { this.advanceDay(); this.advanceSocialDay(); this.advanceExpeditionsDay(); this.advanceSupportDay(); this.phase = 'night'; }
     else {
       this.advanceNight(); this.day++;
       this.phase = 'day';
-      for (const place of this.settlements) this.withSettlement(place, () => { this.finishConstruction(); this.finishPenConstruction(); this.finishDefenseProjects(); });
+      for (const place of this.settlements) this.withSettlement(place, () => { this.finishConstruction(); this.finishPenConstruction(); this.finishDefenseProjects(); this.finishDevelopmentProjects(); });
       if (this.day >= DAY.daysPerMonth) { this.day = 0; this.advanceMonth(); }
     }
     return this;
@@ -140,6 +144,7 @@ export class World {
     this.nutritionEatenThisMonth = 0;
     this.peopleBornThisMonth = 0;
     this.peopleDiedThisMonth = 0;
+    for (const place of this.settlements) { place.harvestNutritionThisMonth = 0; place.livestockNutritionThisMonth = 0; place.foodInThisMonth = 0; place.eatenNutritionThisMonth = 0; place.foodWasteThisMonth = 0; }
     this.animalBirthsThisMonth = Object.fromEntries(Object.keys(SPECIES).map(species => [species, 0]));
     this.animalDeathsThisMonth = Object.fromEntries(Object.keys(SPECIES).map(species => [species, 0]));
     const oldWeather = this.weather;
@@ -151,17 +156,20 @@ export class World {
     this.updateDefenses();
     for (const place of this.settlements) this.withSettlement(place, () => this.updateStorage());
     this.updateAnimals();
+    this.refreshDevelopmentPlans();
     this.farmWorkersThisMonth = 0;
     this.huntWorkersThisMonth = 0;
     this.timberWorkersThisMonth = 0;
-    for (const place of this.settlements) { place.huntWorkersThisMonth = 0; place.timberWorkersThisMonth = 0; }
+    for (const place of this.settlements) { place.huntWorkersThisMonth = 0; place.timberWorkersThisMonth = 0; place.sownThisMonth = 0; }
     this.updatePeople();
     this.shareKnowledge();
     this.refreshTechnology();
     this.spreadDisease();
     for (const place of this.settlements) this.withSettlement(place, () => this.updateVillage());
+    this.recordLocalEconomy();
     this.updateTerritory();
     this.planExpeditions();
+    this.planSupportConvoys();
     if (this.foodWasteThisMonth >= 0.5) this.log(`${this.foodWasteThisMonth.toFixed(1)} 單位食物因腐敗或倉庫不足而損失。`, 'food');
     if (this.people.length && this.storedNutrition() < this.people.length * STORAGE.shortageNutritionPerPerson && this.month - this.lastShortageLog >= STORAGE.lowFoodLogCooldownMonths) {
       this.log('村落糧食不足；村民會優先狩獵或耕作，飢餓將影響健康與繁衍。', 'food');
@@ -178,7 +186,7 @@ export class World {
 }
 
 // The current model shares one state object; each system owns its methods and update phase.
-for (const system of [geographySystem, storageSystem, settlementSystem, environmentSystem, peopleSystem, ecologySystem, workSystem, knowledgeSystem, agricultureSystem, socialSystem, husbandrySystem, defenseSystem, frontierSystem, chronicleSystem]) {
+for (const system of [geographySystem, storageSystem, settlementSystem, environmentSystem, peopleSystem, ecologySystem, workSystem, knowledgeSystem, agricultureSystem, socialSystem, husbandrySystem, defenseSystem, frontierSystem, developmentSystem, chronicleSystem]) {
   for (const [name, descriptor] of Object.entries(Object.getOwnPropertyDescriptors(system))) {
     if (Object.hasOwn(World.prototype, name)) throw new Error(`Duplicate world method: ${name}`);
     Object.defineProperty(World.prototype, name, descriptor);

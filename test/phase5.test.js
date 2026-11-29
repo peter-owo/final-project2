@@ -38,7 +38,7 @@ test('gathered wood stays with its carrier until delivery', () => {
   assert.ok(world.village.wood > wood);
 });
 
-test('a physically supplied expedition can found a separate settlement and survive save/load', () => {
+test('a small scouting party returns without founding a settlement', () => {
   const world = new World(29);
   const oldChance = FRONTIER.planningChancePerMonth;
   try {
@@ -52,6 +52,8 @@ test('a physically supplied expedition can found a separate settlement and survi
     world.planExpeditions();
     assert.equal(world.expeditions.length, 1);
     const team = world.expeditions[0];
+    assert.notEqual(team.type, 'colonize');
+    assert.ok(team.memberIds.length <= FRONTIER.resourceTeam.max);
     const target = world.nearbyCells(world.village, 27, cell => {
       const distance = Math.abs(cell.x - world.village.x) + Math.abs(cell.y - world.village.y);
       const resources = world.nearbyCells(cell, 4);
@@ -59,17 +61,49 @@ test('a physically supplied expedition can found a separate settlement and survi
     })[0];
     assert.ok(target);
     team.target = { x: target.x, y: target.y };
-    for (let day = 0; day < 100 && world.settlements.length === 1; day++) {
+    for (let day = 0; day < 100 && !['returned', 'failed'].includes(team.status); day++) {
       world.advanceExpeditionsDay();
       world.day = (world.day + 1) % 30;
       if (world.day === 0) world.month++;
     }
-    assert.equal(world.settlements.length, 2);
-    const newPlace = world.settlements[1];
-    assert.ok(world.residents(newPlace).length >= 2);
-    assert.equal(newPlace.houses.length, 0);
+    assert.equal(world.settlements.length, 1);
+    assert.equal(team.status, 'returned');
     const restored = loadWorld(saveWorld(world));
-    assert.equal(restored.settlements.length, 2);
-    assert.equal(restored.residents(restored.settlements[1]).length, world.residents(newPlace).length);
+    assert.equal(restored.settlements.length, 1);
+    assert.equal(restored.expeditions[0].status, 'returned');
   } finally { FRONTIER.planningChancePerMonth = oldChance; }
+});
+
+test('a supplied colony of eight starts dependent on its parent without free buildings', () => {
+  const world = new World(29);
+  const parent = world.village;
+  const site = world.nearbyCells(parent, 22, cell => cell.terrain === 'grass' && Math.abs(cell.x - parent.x) + Math.abs(cell.y - parent.y) >= 18)[0];
+  assert.ok(site);
+  const parentWood = parent.wood, parentFood = world.totalFood();
+  const team = { id: ++world.id, type: 'colonize', originId: parent.id, memberIds: world.people.slice(0, 8).map(person => person.id), camp: { id: ++world.id, type: 'camp', x: site.x, y: site.y, progress: 3, health: 40 }, provisions: world.takeExpeditionFood(parent, 8), wood: 8, thatch: 8, seeds: 2, status: 'camping' };
+  parent.wood -= team.wood; parent.thatch -= team.thatch; parent.seeds -= team.seeds;
+  world.expeditions.push(team);
+  for (const person of world.people.slice(0, 8)) person.expeditionId = team.id;
+  world.foundSettlement(team, world.people.slice(0, 8));
+  assert.equal(world.settlements.length, 2);
+  const child = world.settlements[1];
+  assert.equal(child.stage, 'dependent');
+  assert.equal(child.parentId, parent.id);
+  assert.equal(world.residents(child).length, 8);
+  assert.equal(child.houses.length, 0);
+  assert.equal(parent.wood + child.wood, parentWood);
+  assert.equal(parent.storage.reduce((sum, batch) => sum + batch.amount, 0) + child.storage.reduce((sum, batch) => sum + batch.amount, 0), parentFood);
+  const restored = loadWorld(saveWorld(world));
+  assert.equal(restored.residents(restored.settlements[1]).length, 8);
+  child.storage = []; // The colony has eaten its initial provisions.
+  for (const person of world.residents(parent)) { person.hunger = 5; person.x = parent.x; person.y = parent.y; }
+  world.planSupportConvoys();
+  assert.equal(world.supportConvoys.length, 1);
+  const convoy = world.supportConvoys[0];
+  for (let day = 0; day < 30 && convoy.status === 'outbound'; day++) {
+    world.advanceSupportDay(); world.day = (world.day + 1) % 30;
+    if (world.day === 0) world.month++;
+  }
+  assert.equal(convoy.status, 'returning');
+  assert.ok(child.storage.reduce((sum, batch) => sum + batch.amount, 0) > 0);
 });

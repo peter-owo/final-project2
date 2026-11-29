@@ -61,7 +61,7 @@ export const settlementSystem = {
     for (const site of completed) {
       this.village.houses.push(this.makeHouse(site.type, site));
       this.getCell(site.x, site.y).tree = null;
-      this.log(`${BUILDINGS[site.type].name}在 (${site.x}, ${site.y}) 完工，可住 ${BUILDINGS[site.type].residents} 人。`, 'normal');
+      this.log(`${BUILDINGS[site.type].name}在 (${site.x}, ${site.y}) 完工，${site.type === 'granary' ? `增加 ${BUILDINGS[site.type].storage} 份儲存量` : `可住 ${BUILDINGS[site.type].residents} 人`}。`, 'normal');
     }
     if (completed.length) this.assignHomes();
   },

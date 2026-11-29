@@ -18,10 +18,12 @@ export const storageSystem = {
     if (!FOOD[type] || amount <= 0) return 0;
     const stored = Math.min(amount, Math.max(0, this.storageCapacity() - this.totalFood()));
     this.foodWasteThisMonth += amount - stored;
+    this.village.foodWasteThisMonth = (this.village.foodWasteThisMonth || 0) + amount - stored;
     if (stored <= 0) return 0;
     const current = this.village.storage.find(batch => batch.type === type && batch.month === this.month && batch.quality === 100 && (batch.source?.animalId ?? null) === (source?.animalId ?? null));
     if (current) current.amount += stored;
     else this.village.storage.push({ type, amount: stored, quality: 100, month: this.month, ...(source ? { source } : {}) });
+    this.village.foodInThisMonth = (this.village.foodInThisMonth || 0) + stored * FOOD[type].nutrition;
     return stored;
   },
 
@@ -41,7 +43,7 @@ export const storageSystem = {
       person.hunger -= eaten * nutrition;
     }
     this.village.storage = this.village.storage.filter(batch => batch.amount > 0.0001);
-    if (nourishment > 0) { this.mealsThisMonth++; this.nutritionEatenThisMonth += nourishment; person.task = '在房子進食'; }
+    if (nourishment > 0) { this.mealsThisMonth++; this.nutritionEatenThisMonth += nourishment; this.village.eatenNutritionThisMonth = (this.village.eatenNutritionThisMonth || 0) + nourishment; person.task = '在房子進食'; }
     return nourishment;
   },
 
@@ -50,8 +52,9 @@ export const storageSystem = {
     const climate = temperature >= STORAGE.hotTemperature ? STORAGE.warmSpoilageMultiplier : temperature <= STORAGE.coldTemperature ? STORAGE.coldSpoilageMultiplier : 1;
     for (const batch of this.village.storage) {
       const smoking = batch.type === 'meat' && this.technology.fire ? STORAGE.smokedMeatMultiplier : 1;
-      batch.quality -= FOOD[batch.type].freshnessLossPerMonth * climate * smoking;
-      if (batch.quality <= STORAGE.discardBelowFreshness) { this.foodWasteThisMonth += batch.amount; batch.amount = 0; }
+      const granary = batch.type === 'grain' && this.village.houses.some(house => house.type === 'granary') ? STORAGE.granaryGrainSpoilageMultiplier : 1;
+      batch.quality -= FOOD[batch.type].freshnessLossPerMonth * climate * smoking * granary;
+      if (batch.quality <= STORAGE.discardBelowFreshness) { this.foodWasteThisMonth += batch.amount; this.village.foodWasteThisMonth = (this.village.foodWasteThisMonth || 0) + batch.amount; batch.amount = 0; }
     }
     this.village.storage = this.village.storage.filter(batch => batch.amount > 0.0001);
     this.enforceStorageCapacity();
@@ -66,6 +69,7 @@ export const storageSystem = {
       batch.amount -= discarded;
       excess -= discarded;
       this.foodWasteThisMonth += discarded;
+      this.village.foodWasteThisMonth = (this.village.foodWasteThisMonth || 0) + discarded;
       if (excess <= 0) break;
     }
     this.village.storage = this.village.storage.filter(batch => batch.amount > 0.0001);

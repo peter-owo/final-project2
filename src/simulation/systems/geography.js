@@ -88,11 +88,17 @@ export const geographySystem = {
 
   moveToward(agent, target, chance = 0.86) {
     if (!target || this.rand() > chance) return;
+    if (agent._pathTargetX !== target.x || agent._pathTargetY !== target.y) { agent._pathTargetX = target.x; agent._pathTargetY = target.y; agent._pathMode = 0; }
     const viable = [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([dx, dy]) => this.canEnter(agent, agent.x + dx, agent.y + dy));
     viable.sort((a, b) => distance({ x: agent.x + a[0], y: agent.y + a[1] }, target) + (TERRAIN[this.getCell(agent.x + a[0], agent.y + a[1]).terrain].moveCost || 0) - distance({ x: agent.x + b[0], y: agent.y + b[1] }, target) - (TERRAIN[this.getCell(agent.x + b[0], agent.y + b[1]).terrain].moveCost || 0));
     const choice = viable[0];
-    const step = choice && distance({ x: agent.x + choice[0], y: agent.y + choice[1] }, target) < distance(agent, target) ? { x: agent.x + choice[0], y: agent.y + choice[1] } : this.pathStep(agent, target);
-    if (step) { agent.x = step.x; agent.y = step.y; this.onEnterCell(agent); }
+    const greedy = choice && distance({ x: agent.x + choice[0], y: agent.y + choice[1] }, target) < distance(agent, target) ? { x: agent.x + choice[0], y: agent.y + choice[1] } : null;
+    const bouncing = greedy && greedy.x === agent._priorX && greedy.y === agent._priorY;
+    if (bouncing) agent._pathMode = 6;
+    const guided = (agent._pathMode || 0) > 0 || !greedy;
+    const step = guided ? this.pathStep(agent, target) : greedy;
+    if (agent._pathMode > 0) agent._pathMode--;
+    if (step) { agent._priorX = agent.x; agent._priorY = agent.y; agent.x = step.x; agent.y = step.y; this.onEnterCell(agent); }
   },
 
   wander(agent) {

@@ -12,6 +12,7 @@ export const STORAGE = {
   warmSpoilageMultiplier: 1.3,
   coldSpoilageMultiplier: 0.7,
   smokedMeatMultiplier: 0.72,
+  granaryGrainSpoilageMultiplier: 0.65,
   hotTemperature: 30,
   coldTemperature: 8,
   mealTargetHunger: 25,
