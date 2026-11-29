@@ -72,9 +72,15 @@ export function renderWorld(canvas, world, selected = null, aim = false, layer =
     }
     if (layer !== 'terrain') {
       const value = layer === 'resources' ? Math.min(100, (cell.berries || 0) * 5 + (cell.stoneDeposit || 0) * 2 + (cell.tree?.size || 0)) : layer === 'landUse' ? (cell.landUse && cell.landUse !== 'wild' ? 80 : 10) : layer === 'control' ? Math.min(100, Math.max(...Object.values(world.territory?.[`${cell.x},${cell.y}`] || { none: 0 }))) : layer === 'activity' ? (cell.activityIntensity || 0) : layer === 'development' ? (cell.development || 0) : layer === 'security' ? (cell.security || 0) : layer === 'value' ? (cell.landValue || 0) : layer === 'contest' ? (cell.contestation || 0) * 100 : 0;
-      if (layer === 'owner') {
-        const place = placeById.get(cell.ownerSettlementId);
-        ctx.fillStyle = place ? `${place.color}88` : 'rgba(25,38,39,.48)';
+      if (layer === 'owner' || layer === 'polity') {
+        const strongest = world.territory?.[`${cell.x},${cell.y}`];
+        const influenceId = strongest && Object.entries(strongest).sort((a, b) => b[1] - a[1])[0]?.[0];
+        const place = placeById.get(layer === 'owner' ? cell.ownerSettlementId : Number(influenceId));
+        const polity = world.polities.find(item => item.id === place?.polityId);
+        ctx.fillStyle = place ? `${layer === 'polity' ? (placeById.get(polity?.capitalId)?.color || place.color) : place.color}88` : 'rgba(25,38,39,.48)';
+      } else if (layer === 'conflict') {
+        const active = world.conflicts.some(item => item.status === 'active' && Math.abs(item.border.x - cell.x) <= 2 && Math.abs(item.border.y - cell.y) <= 2);
+        ctx.fillStyle = active ? 'rgba(220,65,72,.68)' : `rgba(211,71,71,${Math.max(0.04, (cell.contestation || 0) * 0.4)})`;
       } else ctx.fillStyle = `rgba(${layer === 'security' || layer === 'control' ? '61,170,118' : layer === 'contest' ? '211,71,71' : layer === 'resources' ? '101,179,225' : '235,183,75'},${Math.max(0.06, value / 135)})`;
       ctx.fillRect(x, y, TILE, TILE);
     }

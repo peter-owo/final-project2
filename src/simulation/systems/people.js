@@ -1,10 +1,10 @@
-import { WORLD, TERRAIN, LIFE, HUMAN, ANIMAL, SPECIES, WEATHER, CLIMATE, PLANTS, TREE, EVENTS, ACTIONS, STORAGE, HOUSE, BUILDINGS, DAY, SOCIAL, HUSBANDRY } from '../../../rules/index.js';
+import { TERRAIN, LIFE, HUMAN, ANIMAL, SPECIES, WEATHER, CLIMATE, PLANTS, TREE, EVENTS, ACTIONS, STORAGE, HOUSE, BUILDINGS, DAY, SOCIAL, HUSBANDRY, CIVILIZATION } from '../../../rules/index.js';
 import { clamp, distance } from '../math.js';
 
 export const peopleSystem = {
   makePerson(x, y, age = 0, sex = this.rand() < 0.5 ? 'f' : 'm') {
     const id = ++this.id;
-    return { id, x, y, age, sex, hunger: HUMAN.initialHungerMin + this.rand() * HUMAN.initialHungerRandom, health: HUMAN.initialHealth, injury: 0, disease: 0, pregnant: 0, cooldown: 0, homeId: null, temporaryShelterId: null, householdId: null, motherId: null, fatherId: null, caregiverId: null, partnerId: null, pregnancyFatherId: null, lastConceptionContactDay: -1, socialNeed: 12, knownPeople: [], animalObservations: 0, threatMemory: [], husbandryFailures: [], settlementId: this.village?.id ?? null, expeditionId: null, exploration: {}, cargo: [], riskTolerance: ((id * 37 + this.seed * 11) % 100) / 100, longTask: null, relocationCooldownUntil: 0, lastSocialContactDay: -1, sheltered: false, outsideNights: 0, onExpedition: false, lastHuntMonth: -1, task: '探索', traits: { curiosity: this.rand(), patience: this.rand() }, knowledge: {}, plan: null, decision: null };
+    return { id, x, y, age, sex, hunger: HUMAN.initialHungerMin + this.rand() * HUMAN.initialHungerRandom, health: HUMAN.initialHealth, injury: 0, disease: 0, pregnant: 0, cooldown: 0, nutritionHistory: [], skills: {}, homeId: null, temporaryShelterId: null, householdId: null, motherId: null, fatherId: null, caregiverId: null, partnerId: null, pregnancyFatherId: null, lastConceptionContactDay: -1, socialNeed: 12, knownPeople: [], animalObservations: 0, threatMemory: [], husbandryFailures: [], settlementId: this.village?.id ?? null, expeditionId: null, exploration: {}, cargo: [], riskTolerance: ((id * 37 + this.seed * 11) % 100) / 100, longTask: null, relocationCooldownUntil: 0, lastSocialContactDay: -1, sheltered: false, outsideNights: 0, onExpedition: false, lastHuntMonth: -1, task: '探索', traits: { curiosity: this.rand(), patience: this.rand() }, knowledge: {}, plan: null, decision: null };
   },
 
   updatePeople() {
@@ -17,6 +17,9 @@ export const peopleSystem = {
       this.village = this.settlementOf(person);
       person.onExpedition = false;
       person.age++;
+      person.nutritionHistory ??= [];
+      person.nutritionHistory.push(person.hunger < 55 && person.health > 55);
+      if (person.nutritionHistory.length > CIVILIZATION.population.minimumNutritionMonths) person.nutritionHistory.shift();
       if (person.age >= SOCIAL.independentAgeMonths && person.temporaryShelterId != null && person.homeId == null) person.temporaryShelterId = null;
       person.cooldown = Math.max(0, person.cooldown - 1);
       person.hunger = clamp(person.hunger + HUMAN.monthlyHunger + (this.weather === 'cold' ? HUMAN.coldExtraHunger : 0), 0, LIFE.maximumHunger);
@@ -78,7 +81,7 @@ export const peopleSystem = {
         // Losses and observed attacks motivate physical barriers.
       } else if (this.knows(person, 'farming') && this.village.fields.some(field => field.lastWorkedMonth !== this.month) && this.totalFood() < this.storageCapacity() * 0.8 && distance(person, this.village) <= ACTIONS.farm.workRadius && person.hunger < ACTIONS.farm.maximumWorkerHunger) {
         this.farm(person);
-      } else if (huntTarget && (this.village.huntWorkersThisMonth || 0) < Math.max(ACTIONS.hunt.minimumHunters, Math.ceil(this.residents(this.village).length * ACTIONS.hunt.hunterFraction)) && person.hunger < ACTIONS.hunt.maximumHunterHunger) {
+      } else if (huntTarget && this.village.development?.jobs?.[person.id] !== 'resources' && (this.village.huntWorkersThisMonth || 0) < Math.max(ACTIONS.hunt.minimumHunters, Math.ceil(this.residents(this.village).length * ACTIONS.hunt.hunterFraction)) && person.hunger < ACTIONS.hunt.maximumHunterHunger) {
         this.huntWorkersThisMonth++;
         this.village.huntWorkersThisMonth = (this.village.huntWorkersThisMonth || 0) + 1;
         if (distance(person, huntTarget) <= ACTIONS.hunt.searchRadius) { this.hunt(person, huntTarget); person.lastHuntMonth = this.month; }
@@ -89,8 +92,8 @@ export const peopleSystem = {
         // The action method checks housing demand and location.
       } else if (!this.village.development && this.knows(person, 'farming') && this.shouldExpandFarm() && person.hunger < ACTIONS.openFarmPlot.maximumWorkerHunger && this.rand() < ACTIONS.openFarmPlot.selectionChance && this.openFarmPlot(person)) {
         // Additional fields need both materials and a local worker.
-      } else if (this.village.wood < 28 && (this.village.timberWorkersThisMonth || 0) < Math.max(1, Math.ceil(this.residents(this.village).length * 0.15)) && person.hunger < ACTIONS.chopTree.maximumWorkerHunger && this.nearbyCells(this.village, 8, tile => tile.tree?.size >= TREE.minimumChopSize).length) {
-        const timber = this.nearbyCells(this.village, 8, tile => tile.tree?.size >= TREE.minimumChopSize).sort((a, b) => distance(a, person) - distance(b, person))[0];
+      } else if (this.village.wood < 28 && (this.village.timberWorkersThisMonth || 0) < Math.max(1, Math.ceil(this.residents(this.village).length * 0.15)) && person.hunger < ACTIONS.chopTree.maximumWorkerHunger && this.nearbyCells(this.village, 14, tile => tile.tree?.size >= TREE.minimumChopSize).length) {
+        const timber = this.nearbyCells(this.village, 14, tile => tile.tree?.size >= TREE.minimumChopSize).sort((a, b) => distance(a, person) - distance(b, person))[0];
         this.timberWorkersThisMonth++;
         this.village.timberWorkersThisMonth = (this.village.timberWorkersThisMonth || 0) + 1;
         if (distance(person, timber) === 0) this.chopTree(person, timber);
@@ -141,26 +144,27 @@ export const peopleSystem = {
         if (motherHome && this.occupants(motherHome.id) + newborn.filter(baby => baby.homeId === motherHome.id).length + this.reservedBeds(motherHome.id) < BUILDINGS[motherHome.type].residents) child.homeId = motherHome.id;
         else child.temporaryShelterId = motherHome?.id ?? null;
         newborn.push(child);
+        this.populationEvents.push({ kind: 'birth', settlementId: person.settlementId, personId: child.id });
         const household = this.households.find(group => group.id === child.householdId);
         if (household) household.memberIds.push(child.id);
         person.cooldown = HUMAN.recoveryMonths;
         person.pregnancyFatherId = null;
         this.births++;
       }
-      if (person.sex === 'f' && person.age >= HUMAN.fertilityAgeMin && person.age < HUMAN.fertilityAgeMax && person.hunger < HUMAN.fertilityHungerBelow && person.health > HUMAN.fertilityHealthAbove && !person.pregnant && !person.cooldown && people.length < WORLD.maximumPeople) {
+      if (person.sex === 'f' && person.age >= HUMAN.fertilityAgeMin && person.age < HUMAN.fertilityAgeMax && person.hunger < HUMAN.fertilityHungerBelow && person.health > HUMAN.fertilityHealthAbove && !person.pregnant && !person.cooldown) {
         const partner = this.eligibleConceptionPartner(person);
         const residents = this.residents(this.village);
         const adults = residents.filter(member => member.age >= SOCIAL.childWorkAgeMonths && member.health > 50).length;
         const dependents = residents.length - residents.filter(member => member.age >= SOCIAL.childWorkAgeMonths).length;
-        const recent = (this.village.economyHistory || []).slice(-6);
+        const recent = (this.village.economyHistory || []).slice(-3);
         const produced = recent.reduce((sum, entry) => sum + entry.foodIn, 0);
-        const consumed = recent.reduce((sum, entry) => sum + entry.eaten, 0);
-        const sustainedSurplus = recent.length >= 6 && produced > consumed * 1.25 && consumed > 0;
-        const recentConsumption = this.village.development?.farm?.actualConsumption || residents.length * HUMAN.foodReserveNutritionPerPerson;
-        const reserveNeeded = sustainedSurplus ? Math.max(residents.length * 12, recentConsumption * 1.25) : residents.length * Math.max(18, HUMAN.foodReserveNutritionPerPerson);
-        const supported = this.storedNutrition() > reserveNeeded && dependents < adults * 0.5;
+        const consumed = recent.reduce((sum, entry) => sum + entry.eaten + entry.waste, 0);
+        const reserveDays = this.foodReserveDays(this.village);
+        const nutritionStable = person.nutritionHistory.length >= CIVILIZATION.population.minimumNutritionMonths && person.nutritionHistory.every(Boolean);
+        const careCapacity = Math.max(1, adults * CIVILIZATION.population.careChildrenPerAdult);
+        const supported = nutritionStable && dependents < careCapacity && (reserveDays >= 30 || recent.length >= 3 && produced >= consumed * 1.05 && reserveDays >= 12);
         const shelterFactor = this.homeOf(person) ? 1 : 0.5;
-        if (partner && supported && this.rand() < HUMAN.pregnancyChance * shelterFactor) {
+        if (partner && supported && this.rand() < CIVILIZATION.population.conceptionChance * shelterFactor) {
           person.pregnant = HUMAN.gestationMonths;
           person.pregnancyFatherId = partner.id;
           person.lastConceptionContactDay = this.relation(person, partner).lastContactDay;
@@ -173,7 +177,11 @@ export const peopleSystem = {
     const before = people.length;
     this.people = people.filter(p => p.health > 0);
     const deceased = people.filter(person => person.health <= 0);
-    for (const person of deceased) this.onPersonDeath(person);
+    for (const person of deceased) {
+      const cause = person.hunger >= LIFE.starvationAt ? 'starvation' : person.disease > 0 ? 'disease' : person.age > HUMAN.oldAgeStarts ? 'old-age' : person.injury > 0 ? 'injury' : 'other';
+      this.populationEvents.push({ kind: 'death', settlementId: person.settlementId, cause, personId: person.id });
+      this.onPersonDeath(person);
+    }
     const died = before - this.people.length;
     this.peopleBornThisMonth = newborn.length;
     this.peopleDiedThisMonth = died;
@@ -231,7 +239,7 @@ export const peopleSystem = {
       if ((!assignedRole || assignedRole === 'build') && this.workDefense(person)) continue;
       if (person.onExpedition && !person.longTask) {
         if (person.task === '尋找木材') {
-          const timber = this.nearbyCells(this.village, 8, tile => tile.tree?.size >= TREE.minimumChopSize).sort((a, b) => distance(a, person) - distance(b, person))[0];
+          const timber = this.nearbyCells(this.village, 14, tile => tile.tree?.size >= TREE.minimumChopSize).sort((a, b) => distance(a, person) - distance(b, person))[0];
           if (timber) {
             for (let step = 0; step < DAY.dayTravel && distance(person, timber) > 0; step++) this.moveToward(person, timber, 1);
             if (distance(person, timber) === 0) { this.chopTree(person, timber); person.onExpedition = false; }

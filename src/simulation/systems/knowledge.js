@@ -36,6 +36,7 @@ export const knowledgeSystem = {
 
   researchOptions(person) {
     const reserve = this.storedNutrition() / Math.max(1, this.residents(this.village).length);
+    const reserveDays = this.foodReserveDays(this.village);
     return Object.entries(KNOWLEDGE).filter(([kind, rule]) => {
       const record = person.knowledge[kind];
       return !owns(person, kind) && record?.evidence >= rule.evidence && Object.entries(rule.materials).every(([resource, amount]) => this.village[resource] >= amount);
@@ -44,7 +45,8 @@ export const knowledgeSystem = {
       const survival = clamp((COGNITION.safeHunger - person.hunger) / COGNITION.safeHunger, 0, 1);
       const surplus = clamp(reserve / COGNITION.foodReservePerPerson, 0, 1);
       const information = clamp(record.evidence / (rule.evidence * 2), 0, 1);
-      const utility = survival * 0.3 + surplus * 0.25 + information * 0.2 + person.traits.curiosity * 0.25 - (rule.duration / 12) * 0.15;
+      const foodRisk = kind === 'farming' && !this.village.fields.length ? clamp((90 - reserveDays) / 90, 0, 1) * 0.3 : 0;
+      const utility = survival * 0.3 + surplus * 0.25 + information * 0.2 + person.traits.curiosity * 0.25 - (rule.duration / 12) * 0.15 + foodRisk;
       return { kind, utility: Number(utility.toFixed(3)), reason: `證據 ${record.evidence}、每人儲糧 ${reserve.toFixed(1)} 營養` };
     }).sort((a, b) => b.utility - a.utility);
   },

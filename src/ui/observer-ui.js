@@ -66,13 +66,37 @@ export function renderSnapshot(ui, snapshot) {
   ui.title.style.color = snapshot.color;
   ui.stamp.textContent = `第 ${Math.floor(snapshot.month / 12) + 1} 年 · 第 ${snapshot.month % 12 + 1} 月的固定快照`;
   const body = ui.body; body.replaceChildren();
+  let section = body;
   const add = (label, value) => {
     const row = node('div', 'snapshot-row');
     row.append(node('span', '', label), node('strong', '', String(value)));
-    body.append(row);
+    section.append(row);
   };
+  const pop = snapshot.populationSummary;
+  add('共同體', snapshot.polityName);
+  add('人口 / 勞動力', `${snapshot.population} / ${snapshot.availableLabor}`);
+  add('近一年出生 / 死亡', `${pop?.year.births ?? 0} / ${pop?.year.deaths ?? 0}`);
+  add('糧食儲備天數', snapshot.reserveDays.toFixed(1));
+  add('承載估計（糧 / 屋）', `${pop?.carryingCapacity.food ?? '未知'} / ${pop?.carryingCapacity.housing ?? '未知'}`);
+  add('住宅 / 農田 / 牧場', `${snapshot.houses} / ${snapshot.fields} / ${snapshot.pens}`);
+  add('工具與建材', `${snapshot.tools} 件 · 木 ${snapshot.wood.toFixed(1)}`);
+  add('邊境衝突', snapshot.conflicts.length ? `${snapshot.conflicts.length} 處` : '無');
+  add('成長限制', pop?.bottleneck || snapshot.bottleneck);
+  const details = node('details', 'snapshot-more');
+  details.append(node('summary', '', '詳細人口、生產與工程'));
+  body.append(details);
+  section = details;
   add('發展階段', ({ independent: '獨立聚落', dependent: '依賴殖居地', 'semi-independent': '半自給聚落', annexed: '附屬聚落', abandoned: '荒廢聚落' })[snapshot.stage] || snapshot.stage);
+  add('聚落層級', snapshot.tier);
   if (snapshot.parentName) add('母聚落', snapshot.parentName);
+  if (pop) {
+    add('近十年出生 / 死亡', `${pop.decade.births} / ${pop.decade.deaths}`);
+    add('近一年遷入 / 遷出', `${pop.year.arrivals} / ${pop.year.departures}`);
+    add('兒童 / 成人 / 長者', `${pop.current.children} / ${pop.current.adults} / ${pop.current.elderly}`);
+    add('可生育女性 / 近期伴侶接觸', `${pop.current.fertileWomen} / ${pop.current.partneredWomen}`);
+    add('照護容量估計', pop.carryingCapacity.care ?? '未知');
+    add('成長限制明細', pop.current.blockers.join('、') || '無');
+  }
   add('人口 / 可用勞動力', `${snapshot.population} / ${snapshot.availableLabor}`);
   add('實際控制地塊', snapshot.territoryTiles);
   add('糧食營養 / 儲備天數', `${snapshot.food.toFixed(1)} / ${snapshot.reserveDays.toFixed(1)}`);
@@ -84,14 +108,14 @@ export function renderSnapshot(ui, snapshot) {
   add('主要限制', snapshot.bottleneck);
   const profiles = Object.entries(snapshot.production.profiles);
   if (profiles.length) {
-    body.append(node('h3', '', '生產方式'));
+    section.append(node('h3', '', '生產方式'));
     for (const [name, value] of profiles) add(({ gathering: '採集', hunting: '狩獵', farming: '農業', husbandry: '畜牧' })[name] || name, `效用 ${value.utility} · 淨產 ${value.netOutput.toFixed(1)}${name === 'husbandry' ? ` · 資產 ${value.assetValue.toFixed(1)}` : ''}`);
   }
-  body.append(node('h3', '', `共同工程（${snapshot.projectCount}）`));
+  section.append(node('h3', '', `共同工程（${snapshot.projectCount}）`));
   for (const item of snapshot.projects) add(item.name, `${item.progress}/${item.work} 工日 · ${item.participants} 人`);
-  if (!snapshot.projects.length) body.append(node('p', 'snapshot-empty', '目前沒有共同工程'));
+  if (!snapshot.projects.length) section.append(node('p', 'snapshot-empty', '目前沒有共同工程'));
   if (snapshot.history.length) {
-    body.append(node('h3', '', '重要歷史'));
-    for (const item of snapshot.history.slice(0, PERFORMANCE.ui.maxVisibleProjects)) body.append(node('p', 'snapshot-history', item.message));
+    section.append(node('h3', '', '重要歷史'));
+    for (const item of snapshot.history.slice(0, PERFORMANCE.ui.maxVisibleProjects)) section.append(node('p', 'snapshot-history', item.message));
   }
 }

@@ -116,10 +116,6 @@ export const landSystem = {
       const food = this.withSettlement(place, () => this.storedNutrition());
       const vulnerable = residents.length > 0 && residents.length <= 4 && food < residents.length * 15 && rival && this.residents(rival.place).length >= 8 && rival.contested >= Math.ceil(local.length * 0.25);
       place.pressureMonths = vulnerable ? (place.pressureMonths || 0) + 1 : 0;
-      if (place.pressureMonths >= 12) {
-        place.parentId = rival.place.id; place.stage = 'annexed'; place.annexedMonth = this.month;
-        this.log(`${place.name}在長期資源壓力下併入${rival.place.name}，原居民與物資仍留在原地。`, 'settlement', { action: 'settlement-annexed', settlementId: place.id, parentId: rival.place.id, x: place.x, y: place.y });
-      }
     }
   }
 };

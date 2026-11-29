@@ -1,4 +1,4 @@
-import { FRONTIER, DEVELOPMENT, FOOD, LIFE, SOCIAL, KNOWLEDGE } from '../../../rules/index.js';
+import { FRONTIER, DEVELOPMENT, FOOD, LIFE, SOCIAL, KNOWLEDGE, CIVILIZATION } from '../../../rules/index.js';
 import { clamp, distance } from '../math.js';
 
 export const frontierSystem = {
@@ -21,9 +21,15 @@ export const frontierSystem = {
     const needed = Math.max(residents.length * DEVELOPMENT.expectedNutritionPerPerson * DEVELOPMENT.colonizationReserveMonths, FRONTIER.colonyTeam.min * FRONTIER.colonyTeam.foodPerPerson * 9);
     const knownSites = this.nearbyCells(place, FRONTIER.targetDistanceMax, cell => distance(cell, place) >= FRONTIER.targetDistanceMin && cell.fertility >= FRONTIER.settlementFertility && !cell.ownerSettlementId && cell.contestation < 0.4 && residents.some(person => person.exploration?.[`${cell.x},${cell.y}`])).length;
     const blockers = [];
-    if (residents.length < DEVELOPMENT.parentMinimumResidents || adults.length - FRONTIER.colonyTeam.min < 8) blockers.push('母聚落人口不足');
+    const rule = CIVILIZATION.colony;
+    const reserveDays = this.foodReserveDays(place);
+    const stableMonths = (place.populationHistory || []).slice(-rule.stableMonths).filter(entry => entry.reserveDays >= rule.sourceReserveDays && entry.population >= rule.minimumOriginPeople).length;
+    const dependentCount = this.settlements.filter(child => child.parentId === place.id && child.polityId === place.polityId && child.status !== 'abandoned' && child.stage !== 'independent').length;
+    if (residents.length < rule.minimumOriginPeople || adults.length - rule.minimumWorkers < rule.minimumWorkers || Math.floor(residents.length * rule.maximumDepartureFraction) < rule.minimumPeople) blockers.push('母聚落人口不足');
+    if (reserveDays < rule.sourceReserveDays || stableMonths < rule.stableMonths) blockers.push('糧食儲備尚未連續穩定');
+    if (dependentCount >= rule.maximumDependentColonies || this.month - (place.lastColonyMonth ?? -1000) < rule.cooldownMonths) blockers.push('殖居冷卻或附屬地尚未成熟');
     if (farmers.length < DEVELOPMENT.minimumColonyFarmers + 2) blockers.push('農耕知識或人力不足');
-    if (reserve < needed) blockers.push('糧食儲備不足');
+    if (reserve < needed * rule.foodSafetyFactor) blockers.push('糧食儲備不足');
     if (place.wood < FRONTIER.colonyTeam.wood + 15 || place.thatch < FRONTIER.colonyTeam.thatch + 10 || place.seeds < FRONTIER.colonyTeam.seeds + 2) blockers.push('建材與種子不足');
     if (!knownSites) blockers.push('尚無已探索的合適地點');
     return { ready: !blockers.length, blockers, availableWorkers: adults.length, farmers: farmers.length, knownSites, reserve: Math.round(reserve) };
@@ -44,8 +50,10 @@ export const frontierSystem = {
       const rule = type === 'colonize' ? FRONTIER.colonyTeam : type === 'resource' ? FRONTIER.resourceTeam : type === 'evacuation' ? FRONTIER.evacuationTeam : type === 'scout' ? FRONTIER.scoutTeam : FRONTIER.explorationTeam;
       const willingness = residents.filter(person => type === 'evacuation' || person.traits.curiosity >= (type === 'colonize' ? 0.35 : FRONTIER.minimumCuriosity) && person.riskTolerance >= (type === 'colonize' ? 0.2 : FRONTIER.minimumRiskTolerance)).sort((a, b) => b.traits.curiosity - a.traits.curiosity);
       const farmers = willingness.filter(person => this.knows(person, 'farming'));
-      const willing = type === 'colonize' ? [...farmers.slice(0, DEVELOPMENT.minimumColonyFarmers), ...willingness.filter(person => !farmers.slice(0, DEVELOPMENT.minimumColonyFarmers).includes(person))].slice(0, Math.min(rule.max, Math.max(rule.min, Math.floor(residents.length * 0.4)))) : willingness.slice(0, Math.min(rule.max, Math.max(rule.min, Math.floor(residents.length * 0.18))));
-      if (willing.length < rule.min || type === 'colonize' && willing.filter(person => this.knows(person, 'farming')).length < DEVELOPMENT.minimumColonyFarmers) continue;
+      const colonyMinimum = Math.max(rule.min, CIVILIZATION.colony.minimumPeople);
+      const colonyLimit = Math.min(rule.max, Math.floor(residents.length * CIVILIZATION.colony.maximumDepartureFraction));
+      const willing = type === 'colonize' ? [...farmers.slice(0, DEVELOPMENT.minimumColonyFarmers), ...willingness.filter(person => !farmers.slice(0, DEVELOPMENT.minimumColonyFarmers).includes(person))].slice(0, colonyLimit) : willingness.slice(0, Math.min(rule.max, Math.max(rule.min, Math.floor(residents.length * 0.18))));
+      if (willing.length < (type === 'colonize' ? colonyMinimum : rule.min) || type === 'colonize' && willing.filter(person => this.knows(person, 'farming')).length < DEVELOPMENT.minimumColonyFarmers) continue;
       const foodUnits = type === 'colonize' ? Math.ceil(willing.length * rule.foodPerPerson) : rule.food || FRONTIER.foodUnits;
       const wood = type === 'colonize' ? rule.wood : FRONTIER.campWood + 2;
       const thatch = type === 'colonize' ? rule.thatch : FRONTIER.campThatch + 3;
@@ -60,6 +68,7 @@ export const frontierSystem = {
       place.wood -= wood; place.thatch -= thatch; place.seeds -= seeds;
       const team = { id: ++this.id, type, originId: place.id, coordinatorId: willing[0].id, memberIds: willing.map(person => person.id), target: { x: target.x, y: target.y }, provisions: packed, wood, thatch, seeds, status: 'outbound', startedMonth: this.month, deadlineDay: this.absoluteDay() + FRONTIER.journeyDays, camp: null, route: [], rejectedSites: [] };
       this.expeditions.push(team);
+      if (type === 'colonize') place.lastColonyMonth = this.month;
       for (const member of willing) { member.expeditionId = team.id; member.onExpedition = true; member.task = '準備遠征'; }
       this.log(`${willing.length} 名村民帶著實際糧食與材料，自${place.name}組織${type}隊 #${team.id}。`, 'expedition', { action: 'expedition-start', expeditionId: team.id, expeditionType: type, settlementId: place.id, memberIds: team.memberIds, x: place.x, y: place.y });
     }
@@ -128,7 +137,7 @@ export const frontierSystem = {
         continue;
       }
       const resources = this.nearbyCells(team.camp, 4);
-      const minimum = team.type === 'colonize' ? FRONTIER.colonyTeam.min : FRONTIER.evacuationTeam.min;
+      const minimum = team.type === 'colonize' ? CIVILIZATION.colony.minimumPeople : FRONTIER.evacuationTeam.min;
       const viable = members.length >= minimum && members.filter(person => this.knows(person, 'farming')).length >= (team.type === 'colonize' ? DEVELOPMENT.minimumColonyFarmers : 1) && team.provisions.reduce((sum, batch) => sum + batch.amount, 0) >= members.length * 0.4 && team.wood >= 4 && team.thatch >= 4 && cell.fertility >= FRONTIER.settlementFertility && resources.some(item => item.berries > 0) && resources.some(item => item.tree || item.thatch > 2) && !cell.hazard && !cell.ownerSettlementId && cell.contestation < 0.4 && !this.settlements.some(place => distance(place, cell) < 12);
       if (viable) this.foundSettlement(team, members);
       else {
@@ -143,7 +152,7 @@ export const frontierSystem = {
   },
   foundSettlement(team, members) {
     if (!['colonize', 'evacuation'].includes(team.type)) { team.status = 'returning'; return; }
-    const minimum = team.type === 'colonize' ? FRONTIER.colonyTeam.min : FRONTIER.evacuationTeam.min;
+    const minimum = team.type === 'colonize' ? CIVILIZATION.colony.minimumPeople : FRONTIER.evacuationTeam.min;
     const settlers = [...members];
     const origin = this.settlements.find(place => place.id === team.originId);
     if (settlers.length < minimum || team.type === 'colonize' && (!origin || this.residents(origin).length - settlers.length < 8)) { team.status = 'returning'; return; }
@@ -152,6 +161,10 @@ export const frontierSystem = {
     const returningFood = team.provisions.map(batch => ({ ...batch, amount: batch.amount * returnShare }));
     const returningWood = Math.floor(team.wood * returnShare), returningThatch = Math.floor(team.thatch * returnShare), returningSeeds = Math.floor(team.seeds * returnShare);
     const place = { id: ++this.id, name: `新聚落 ${this.settlements.length + 1}`, color: ['#b6d78e', '#d9a1a7', '#9bc7d9', '#c7b0e4'][this.settlements.length % 4], parentId: team.originId, stage: 'dependent', foundedMonth: this.month, x: team.camp.x, y: team.camp.y, camp: team.camp, storage: team.provisions.map((batch, i) => ({ ...batch, amount: batch.amount - (returningFood[i]?.amount || 0) })).filter(batch => batch.amount > 0), houses: [], construction: [], fields: [], reservations: [], enclosures: [], penConstruction: [], defenseProjects: [], economyHistory: [], development: { projects: [], goal: '建立糧食生產', needs: {}, jobs: {}, farm: {} }, knowledgeSummary: {}, wood: team.wood - returningWood, stone: team.stone || 0, thatch: team.thatch - returningThatch, seeds: team.seeds - returningSeeds, farmPlots: 0, soil: Math.round(this.getCell(team.camp.x, team.camp.y).fertility * 100) };
+    place.polityId = this.settlements.find(parent => parent.id === place.parentId)?.polityId ?? this.polities[0].id;
+    place.populationHistory = [];
+    place.lastResidentIds = [];
+    this.polities.find(polity => polity.id === place.polityId)?.settlementIds.push(place.id);
     this.settlements.push(place);
     for (const person of settlers) { person.settlementId = place.id; person.expeditionId = null; person.homeId = null; person.temporaryShelterId = null; person.onExpedition = false; person.task = '建立新聚落'; }
     team.memberIds = returners.map(person => person.id);
@@ -238,13 +251,12 @@ export const frontierSystem = {
     for (const place of this.settlements) {
       place.knowledgeSummary = Object.fromEntries(Object.keys(KNOWLEDGE).map(kind => [kind, this.residents(place).filter(person => this.knows(person, kind)).length]));
       const residents = this.residents(place);
-      if (!residents.length && place.status !== 'abandoned') { place.status = 'abandoned'; this.log(`${place.name}失去最後一名居民，地域影響逐漸消退。`, 'loss', { action: 'settlement-abandoned', settlementId: place.id }); }
+      if (!residents.length && place.status !== 'abandoned') { place.status = 'abandoned'; place.abandonedSinceMonth = this.month; this.log(`${place.name}失去最後一名居民，地域影響逐漸消退。`, 'loss', { action: 'settlement-abandoned', settlementId: place.id }); }
       if (residents.length) {
         place.status = 'active';
         if (place.parentId && place.stage !== 'independent' && place.stage !== 'annexed') {
           const reserve = this.withSettlement(place, () => this.storedNutrition());
           place.stage = place.houses.length && place.fields.length >= 2 && reserve >= residents.length * 15 ? 'semi-independent' : 'dependent';
-          if (residents.length >= 8 && place.houses.length >= 2 && place.fields.length >= 3 && reserve >= residents.length * 35) place.stage = 'independent';
         }
       } else place.stage = 'abandoned';
       const activity = residents.length ? [...residents.filter(person => !person.expeditionId), ...place.houses, ...place.fields, place] : [];

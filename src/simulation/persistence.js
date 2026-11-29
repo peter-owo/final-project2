@@ -3,7 +3,7 @@ import { validateWorld } from './validate.js';
 import { KNOWLEDGE, PERFORMANCE } from '../../rules/index.js';
 
 export const SAVE_FORMAT = 'island-chronicle-world';
-export const SAVE_VERSION = 8;
+export const SAVE_VERSION = 9;
 
 function upgradeV1(oldState) {
   const state = structuredClone(oldState);
@@ -86,12 +86,12 @@ export function saveWorld(world) {
 }
 
 export function loadWorld(snapshot) {
-  if (!snapshot || snapshot.format !== SAVE_FORMAT || ![1, 2, 3, 4, 5, 6, 7, SAVE_VERSION].includes(snapshot.version) || !snapshot.state || typeof snapshot.state !== 'object') throw new Error('Unsupported or invalid world save');
+  if (!snapshot || snapshot.format !== SAVE_FORMAT || ![1, 2, 3, 4, 5, 6, 7, 8, SAVE_VERSION].includes(snapshot.version) || !snapshot.state || typeof snapshot.state !== 'object') throw new Error('Unsupported or invalid world save');
   const socialState = snapshot.version === 1 ? upgradeV2(upgradeV1(snapshot.state)) : snapshot.version === 2 ? upgradeV2(snapshot.state) : snapshot.state;
   const husbandryState = snapshot.version < 4 ? upgradeV3(socialState) : socialState;
   const phaseFiveState = snapshot.version < 5 ? upgradeV4(husbandryState) : husbandryState;
   const state = snapshot.version < 6 ? upgradeV5(phaseFiveState) : phaseFiveState;
-  if (snapshot.version === SAVE_VERSION && JSON.stringify(state.village) !== JSON.stringify(state.settlements?.[0])) throw new Error('World validation failed: inconsistent primary settlement');
+  if (snapshot.version >= 8 && JSON.stringify(state.village) !== JSON.stringify(state.settlements?.[0])) throw new Error('World validation failed: inconsistent primary settlement');
   state.timberWorkersThisMonth ??= 0;
   state.supportConvoys ??= [];
   state.majorEvents ??= [];
@@ -99,6 +99,10 @@ export function loadWorld(snapshot) {
   state.eventSummaries ??= {};
   state.annualRecords ??= [];
   state.decadeRecords ??= [];
+  state.polities ??= [];
+  state.conflicts ??= [];
+  state.populationEvents ??= [];
+  if (snapshot.version < 9) { state.polities = []; state.conflicts = []; state.populationEvents = []; }
   if (snapshot.version < 8 && state.logs?.length > PERFORMANCE.history.detailedEventLimit) {
     const recent = state.logs.filter(event => event.month >= state.month - PERFORMANCE.history.detailedEventMonths).slice(0, PERFORMANCE.history.detailedEventLimit);
     const retained = new Set(recent);
@@ -118,8 +122,26 @@ export function loadWorld(snapshot) {
     place.development ??= { projects: [], goal: '維持生存', needs: {}, jobs: {}, farm: {} };
     place.parentId ??= null;
     place.stage ??= place.parentId ? 'dependent' : 'independent';
+    place.populationHistory ??= [];
+    place.lastResidentIds ??= state.people.filter(person => person.settlementId === place.id).map(person => person.id);
+    place.tools ??= 0;
+    place.toolWear ??= 0;
   }
-  for (const person of state.people || []) person.supportId ??= null;
+  if (snapshot.version < 9) {
+    for (const place of state.settlements) {
+      let root = place;
+      const seen = new Set();
+      while (root.parentId && !seen.has(root.id)) { seen.add(root.id); root = state.settlements.find(parent => parent.id === root.parentId) || root; if (!root.parentId) break; }
+      let polity = state.polities.find(item => item.capitalId === root.id);
+      if (!polity) {
+        polity = { id: ++state.id, name: `${root.name}共同體`, capitalId: root.id, settlementIds: [], parentPolityId: null, foundedMonth: root.foundedMonth || 0, traits: { cooperation: 50, caution: 50, ambition: 50 }, relations: {}, history: [] };
+        state.polities.push(polity);
+      }
+      place.polityId = polity.id;
+      polity.settlementIds.push(place.id);
+    }
+  }
+  for (const person of state.people || []) { person.supportId ??= null; person.nutritionHistory ??= []; person.skills ??= {}; person.lastSkillWorkMonth ??= {}; }
   for (const cell of state.cells.flat()) {
     cell.naturalTerrain ??= cell.terrain;
     cell.landPreparation ??= 0;

@@ -25,7 +25,7 @@ const layerPicker = document.createElement('select');
 layerPicker.setAttribute('aria-label', '地圖圖層');
 layerPicker.className = 'map-layer-select';
 layerPicker.style.cssText = 'background:#17343d;color:#f0d49f;border:1px solid #45616a;border-radius:6px;padding:7px 9px;';
-for (const [value, label] of [['terrain', '地形'], ['resources', '\u8cc7\u6e90'], ['landUse', '\u571f\u5730\u4f7f\u7528'], ['control', '\u5730\u57df\u63a7\u5236'], ['owner', '土地所有權'], ['activity', '活動強度'], ['development', '開發程度'], ['security', '安全程度'], ['value', '土地價值'], ['contest', '地域爭議']]) {
+for (const [value, label] of [['terrain', '地形'], ['resources', '\u8cc7\u6e90'], ['landUse', '\u571f\u5730\u4f7f\u7528'], ['control', '\u5730\u57df\u63a7\u5236'], ['owner', '土地所有權'], ['polity', '政體'], ['conflict', '衝突'], ['activity', '活動強度'], ['development', '開發程度'], ['security', '安全程度'], ['value', '土地價值'], ['contest', '地域爭議']]) {
   const option = document.createElement('option'); option.value = value; option.textContent = label; layerPicker.append(option);
 }
 layerPicker.addEventListener('change', () => { mapLayer = layerPicker.value; refresh(); });
@@ -70,7 +70,8 @@ function updateSettlementStats() {
     const food = place.storage.reduce((sum, batch) => sum + batch.amount, 0);
     const plan = place.development || {};
     const parent = world.settlements.find(other => other.id === place.parentId);
-    value.textContent = `${world.residents(place).length} 人 · ${place.stage || '獨立'}${parent ? `（${parent.name}）` : ''} · 食物 ${food.toFixed(1)} · 農田 ${place.fields.length} · 畜欄 ${place.enclosures.length} · 土地壓力 ${place.pressureMonths || 0} 月`;
+    const polity = world.polities.find(item => item.id === place.polityId);
+    value.textContent = `${world.residents(place).length} 人 · ${place.stage || '獨立'}${parent ? `（${parent.name}）` : ''} · ${polity?.name || '未歸屬'} · 食物 ${food.toFixed(1)} · 農田 ${place.fields.length} · 畜欄 ${place.enclosures.length} · 土地壓力 ${place.pressureMonths || 0} 月`;
     row.append(label, value); list.append(row);
     if (plan.month != null) {
       const note = document.createElement('div');

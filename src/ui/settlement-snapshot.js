@@ -48,6 +48,8 @@ export function createSettlementSnapshot(world, place) {
   ];
   const history = (world.majorEvents || []).filter(entry => entry.settlementId === place.id).slice(0, PERFORMANCE.ui.historyPageSize).map(entry => ({ message: entry.message, month: entry.month }));
   const profiles = Object.fromEntries(Object.entries(place.production?.profiles || {}).map(([key, value]) => [key, { utility: value.utility, netOutput: value.netOutput, assetValue: value.assetValue, feedCoverage: value.feedCoverage }]));
+  const polity = world.polities.find(item => item.id === place.polityId);
+  const conflicts = world.conflicts.filter(item => item.status === 'active' && [item.a, item.b].includes(place.polityId));
   return {
     id: place.id, name: place.name, color: place.color, x: place.x, y: place.y, month: world.month,
     stage: place.stage || 'independent', parentName: world.settlements.find(item => item.id === place.parentId)?.name || null,
@@ -58,6 +60,8 @@ export function createSettlementSnapshot(world, place) {
     goals: [plan.goal, place.production?.strategy].filter(Boolean), bottleneck: plan.bottleneck || '未評估',
     projects: projects.slice(0, PERFORMANCE.ui.maxVisibleProjects), projectCount: projects.length,
     production: { harvest: plan.farm?.harvest || 0, livestock: plan.farm?.livestock || 0, gap: plan.farm?.gap || 0, profiles },
-    history
+    history,
+    polityName: polity?.name || '未歸屬', polityId: place.polityId, tier: place.tier || 'camp', tools: place.tools || 0,
+    populationSummary: structuredClone(place.populationSummary || null), conflicts: conflicts.map(item => ({ id: item.id, border: item.border, months: world.month - item.startedMonth }))
   };
 }

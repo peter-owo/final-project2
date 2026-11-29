@@ -114,6 +114,10 @@ export const developmentSystem = {
         const extraKeepers = Math.max(0, keeperLimit - Object.values(jobs).filter(role => role === 'husbandry').length);
         for (const keeper of available.filter(person => !jobs[person.id] && person.animalObservations >= 2).slice(0, extraKeepers)) jobs[keeper.id] = 'husbandry';
       }
+      if (place.wood < CROPS.plotWoodCost + 4 && (needs.farm || workers.some(person => this.knows(person, 'farming'))) && this.nearbyCells(place, 14, cell => cell.tree?.size >= TREE.minimumChopSize).length) {
+        const timberWorker = available.find(person => !jobs[person.id] && person.hunger < 60);
+        if (timberWorker) jobs[timberWorker.id] = 'resources';
+      }
       production.experimentCredit = Math.min(2, production.experimentCredit + Math.max(0, available.length - Object.keys(jobs).length) * PRODUCTION.explorationLaborBudgetRatio);
       if (production.reserveDays >= PRODUCTION.explorationMinFoodReserveDays && production.experimentCredit >= 1 && place.penConstruction.length < PRODUCTION.maxProductionExperiments && production.candidates.find(candidate => candidate.id === 'new-pasture')?.feasible && !place.enclosures.length) {
         const experimenter = available.find(person => !jobs[person.id] && person.animalObservations >= 2);
@@ -125,6 +129,13 @@ export const developmentSystem = {
         const farmNeeded = place.fields.length && reserveMonths < DEVELOPMENT.reserveMonths && farmersAssigned < farmWorkerLimit && this.knows(person, 'farming');
         jobs[person.id] = farmNeeded ? 'farm' : needs.husbandry && person.animalObservations >= 2 && Object.values(jobs).filter(role => role === 'husbandry').length < Math.max(1, Math.ceil(place.enclosures.length / 2)) ? 'husbandry' : needs.food ? 'hunt' : 'resources';
         if (farmNeeded) farmersAssigned++;
+      }
+      if (reserveMonths < 0.5 && place.fields.length) {
+        const urgentLimit = Math.max(Math.ceil(place.fields.length / 3), Math.ceil(residents.length * 0.5));
+        for (const person of workers.filter(person => this.knows(person, 'farming') && person.hunger < ACTIONS.farm.maximumWorkerHunger && !person.longTask && !person.expeditionId && !person.plan).sort((a, b) => a.hunger - b.hunger)) {
+          if (Object.values(jobs).filter(role => role === 'farm').length >= urgentLimit) break;
+          if (!jobs[person.id] || jobs[person.id] === 'hunt' || jobs[person.id] === 'resources') jobs[person.id] = 'farm';
+        }
       }
       place.development.jobs = jobs;
       place.development.workforce.roles = Object.values(jobs).reduce((counts, role) => { counts[role] = (counts[role] || 0) + 1; return counts; }, {});

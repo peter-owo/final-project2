@@ -251,8 +251,10 @@ export const husbandrySystem = {
         return herd.filter(animal => animal.age >= SPECIES[animal.species].maturity && (!resident || animal.species === resident.species && animal.sex !== resident.sex) && herd.some(other => other !== animal && other.species === animal.species && other.sex === 'm' && other.age >= SPECIES[other.species].maturity) && herd.some(other => other !== animal && other.species === animal.species && other.sex === 'f' && other.age >= SPECIES[other.species].maturity));
       })[0];
       if (donor && destination.health > 30 && this.herdSummary(destination).forage >= HUSBANDRY.minimumForage && !donor.ledById) {
+        const sourcePenId = donor.enclosureId;
+        donor.enclosureId = null;
         donor.ledById = person.id; donor.ledToPenId = destination.id;
-        person.longTask = { id: ++this.id, type: 'leadAnimal', targetId: donor.id, penId: destination.id, x: destination.x, y: destination.y, createdDay: this.absoluteDay(), expiresDay: this.absoluteDay() + HUSBANDRY.leadTaskDays, status: 'active', progress: 0 };
+        person.longTask = { id: ++this.id, type: 'leadAnimal', targetId: donor.id, sourcePenId, penId: destination.id, x: destination.x, y: destination.y, createdDay: this.absoluteDay(), expiresDay: this.absoluteDay() + HUSBANDRY.leadTaskDays, status: 'active', progress: 0 };
         person.onExpedition = true; person.task = '轉移圈養動物';
         this.log(`${person.id} 號村民將動物 #${donor.id} 轉往圍欄 #${destination.id}。`, 'husbandry', { action: 'herd-transfer', actorId: person.id, animalId: donor.id, penId: destination.id });
         return true;

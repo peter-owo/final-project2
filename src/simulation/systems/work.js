@@ -42,7 +42,7 @@ export const workSystem = {
 
   forage(person, cell) {
     if (!cell || (cell.berries <= PLANTS.minimumForage && cell.thatch <= 1) || this.cargoAmount(person) >= 12) return false;
-    const gathered = Math.min(cell.berries, ACTIONS.forage.berriesTake + (this.knows(person, 'tools') ? ACTIONS.forage.toolBonus : 0), 12 - this.cargoAmount(person));
+    const gathered = Math.min(cell.berries, (ACTIONS.forage.berriesTake + (this.knows(person, 'tools') ? ACTIONS.forage.toolBonus : 0)) * this.workEfficiency(person, 'gathering'), 12 - this.cargoAmount(person));
     const thatch = Math.min(cell.thatch, ACTIONS.forage.thatchTake, 12 - this.cargoAmount(person) - gathered);
     cell.berries -= gathered;
     cell.thatch -= thatch;
@@ -51,6 +51,7 @@ export const workSystem = {
     person.hunger = clamp(person.hunger + ACTIONS.forage.hungerCost, 0, LIFE.maximumHunger);
     this.packCargo(person, 'berries', gathered);
     this.village.gatherLaborThisMonth = (this.village.gatherLaborThisMonth || 0) + 1;
+    this.recordWorkSkill(person, 'gathering');
     this.village.gatherNutritionThisMonth = (this.village.gatherNutritionThisMonth || 0) + gathered * FOOD.berries.nutrition;
     if (gathered > 0 && this.rand() < ACTIONS.forage.berrySeedChance) this.village.seeds++;
     person.task = gathered > 0 ? '採集食物' : '割取茅草';
@@ -64,13 +65,14 @@ export const workSystem = {
     person.hunger = clamp(person.hunger + ACTIONS.hunt.hungerCost, 0, LIFE.maximumHunger);
     this.village.huntLaborThisMonth = (this.village.huntLaborThisMonth || 0) + 1;
     this.recordLandActivity(prey.x, prey.y, person.settlementId, 1, 'hunting');
-    if (this.rand() < (this.knows(person, 'tools') ? ACTIONS.hunt.chanceWithTools : ACTIONS.hunt.chanceWithoutTools)) {
+    if (this.rand() < Math.min(0.95, (this.knows(person, 'tools') ? ACTIONS.hunt.chanceWithTools : ACTIONS.hunt.chanceWithoutTools) * this.workEfficiency(person, 'hunting'))) {
       prey.health -= ACTIONS.hunt.damage;
       prey.injury += ACTIONS.hunt.damage * ANIMAL.preyWoundFraction;
       if (prey.health <= 0) this.village.huntNutritionThisMonth = (this.village.huntNutritionThisMonth || 0) + this.packCargo(person, 'meat', ACTIONS.hunt.meatOnKill) * FOOD.meat.nutrition;
     }
     if (this.rand() < ACTIONS.hunt.injuryChance) { person.health -= ACTIONS.hunt.injuryDamage; person.injury += ACTIONS.hunt.injuryDamage; }
     person.task = '狩獵';
+    this.recordWorkSkill(person, 'hunting');
     return true;
   },
 

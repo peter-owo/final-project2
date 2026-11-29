@@ -13,3 +13,4 @@ export { DEVELOPMENT } from './development.js';
 export { LAND } from './land.js';
 export { PRODUCTION } from './production.js';
 export { PERFORMANCE } from './performance.js';
+export { CIVILIZATION } from './civilization.js';

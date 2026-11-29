@@ -20,7 +20,7 @@ export const agricultureSystem = {
       field.age++;
       const water = clamp(cell.moisture / 60, 0, 1);
       field.viability = clamp(field.viability + (cell.moisture < CROPS.minimumMoisture ? -0.3 : 0.02) + field.care * CROPS.careBonus, 0, 1);
-      field.growth += CROPS.monthlyGrowth * WEATHER[this.weather].plant * water * (field.soil / 100);
+      field.growth += CROPS.monthlyGrowth * WEATHER[this.weather].plant * water;
       field.care = 0;
       if (field.viability <= 0) {
         field.phase = 'fallow'; field.age = 0;
@@ -68,7 +68,7 @@ export const agricultureSystem = {
       person.task = '播種';
     } else if (field.phase === 'ripe') {
       const cell = this.getCell(field.x, field.y);
-      const harvest = Math.max(0, CROPS.maximumYield * field.viability * clamp(field.growth / CROPS.growthMonths, 0, 1.2) * (field.soil / 100) * clamp(cell.fertility / TERRAIN[cell.terrain].fertility, 0.2, 1.2));
+      const harvest = Math.max(0, CROPS.maximumYield * field.viability * clamp(field.growth / CROPS.growthMonths, 0, 1.2) * (field.soil / 100) * clamp(cell.fertility / TERRAIN[cell.terrain].fertility, 0.2, 1.2) * this.workEfficiency(person, 'farming'));
       if (harvest >= CROPS.minimumHarvest) {
         this.storeFood('grain', harvest);
         this.village.harvestNutritionThisMonth = (this.village.harvestNutritionThisMonth || 0) + harvest * 9;
@@ -85,6 +85,7 @@ export const agricultureSystem = {
     field.lastWorkedMonth = this.month;
     this.farmWorkersThisMonth++;
     this.village.farmLaborThisMonth = (this.village.farmLaborThisMonth || 0) + 1;
+    this.recordWorkSkill(person, 'farming');
     person.hunger = clamp(person.hunger + ACTIONS.farm.hungerCost, 0, LIFE.maximumHunger);
     return true;
   }

@@ -35,6 +35,7 @@ export function validateWorld(world) {
   if (!Array.isArray(world.settlements) || !world.settlements.length || !world.settlements.includes(world.village) || !nonnegative(world.feedUsedThisMonth)) errors.push('invalid settlement');
   else for (const place of world.settlements) {
     if (!Number.isInteger(place.id) || !Array.isArray(place.houses) || !Array.isArray(place.storage) || !Array.isArray(place.construction) || !Array.isArray(place.fields) || !Array.isArray(place.reservations) || !Array.isArray(place.enclosures) || !Array.isArray(place.penConstruction) || !Array.isArray(place.defenseProjects)) { errors.push(`invalid settlement ${place.id}`); continue; }
+    if (!world.polities?.some(polity => polity.id === place.polityId) || !Array.isArray(place.populationHistory) || !Array.isArray(place.lastResidentIds) || !nonnegative(place.tools ?? 0)) errors.push(`invalid civilization state for ${place.id}`);
     world.withSettlement(place, () => {
     for (const house of world.village.houses) {
       if (!BUILDINGS[house.type] || !finite(house.health) || (validMap && !world.isLand(house.x, house.y)) || ids.has(house.id)) errors.push(`invalid house ${house.id}`);
@@ -84,6 +85,8 @@ export function validateWorld(world) {
     }
     });
   }
+  if (!Array.isArray(world.polities) || !Array.isArray(world.conflicts) || !Array.isArray(world.populationEvents)) errors.push('invalid polity registry');
+  else for (const polity of world.polities) if (!Number.isInteger(polity.id) || !Array.isArray(polity.settlementIds) || polity.settlementIds.some(id => !world.settlements.some(place => place.id === id && place.polityId === polity.id))) errors.push(`invalid polity ${polity.id}`);
   if (!Array.isArray(world.expeditions) || !world.territory || typeof world.territory !== 'object') errors.push('invalid frontier registry');
   else for (const team of world.expeditions) if (!Number.isInteger(team.id) || !Array.isArray(team.memberIds) || !Array.isArray(team.provisions) || !world.settlements.some(place => place.id === team.originId) || !['outbound', 'camping', 'returning', 'returned', 'settled', 'failed'].includes(team.status) || !nonnegative(team.wood) || !nonnegative(team.thatch) || !nonnegative(team.seeds) || team.provisions.some(batch => !FOOD[batch.type] || !nonnegative(batch.amount))) errors.push(`invalid expedition ${team.id}`);
   if (!world.relationships || typeof world.relationships !== 'object' || !Array.isArray(world.households) || !Array.isArray(world.peopleArchive)) errors.push('invalid social registry');

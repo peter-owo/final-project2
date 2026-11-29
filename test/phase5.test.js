@@ -74,27 +74,28 @@ test('a small scouting party returns without founding a settlement', () => {
   } finally { FRONTIER.planningChancePerMonth = oldChance; }
 });
 
-test('a supplied colony of eight starts dependent on its parent without free buildings', () => {
+test('a supplied colony of twelve starts dependent on its parent without free buildings', () => {
   const world = new World(29);
   const parent = world.village;
+  for (let i = 0; i < 8; i++) { const person = world.makePerson(parent.x, parent.y, 300); person.settlementId = parent.id; world.people.push(person); }
   const site = world.nearbyCells(parent, 22, cell => cell.terrain === 'grass' && Math.abs(cell.x - parent.x) + Math.abs(cell.y - parent.y) >= 18)[0];
   assert.ok(site);
   const parentWood = parent.wood, parentFood = world.totalFood();
-  const team = { id: ++world.id, type: 'colonize', originId: parent.id, memberIds: world.people.slice(0, 8).map(person => person.id), camp: { id: ++world.id, type: 'camp', x: site.x, y: site.y, progress: 3, health: 40 }, provisions: world.takeExpeditionFood(parent, 8), wood: 8, thatch: 8, seeds: 2, status: 'camping' };
+  const team = { id: ++world.id, type: 'colonize', originId: parent.id, memberIds: world.people.slice(0, 12).map(person => person.id), camp: { id: ++world.id, type: 'camp', x: site.x, y: site.y, progress: 3, health: 40 }, provisions: world.takeExpeditionFood(parent, 8), wood: 8, thatch: 8, seeds: 2, status: 'camping' };
   parent.wood -= team.wood; parent.thatch -= team.thatch; parent.seeds -= team.seeds;
   world.expeditions.push(team);
-  for (const person of world.people.slice(0, 8)) person.expeditionId = team.id;
-  world.foundSettlement(team, world.people.slice(0, 8));
+  for (const person of world.people.slice(0, 12)) person.expeditionId = team.id;
+  world.foundSettlement(team, world.people.slice(0, 12));
   assert.equal(world.settlements.length, 2);
   const child = world.settlements[1];
   assert.equal(child.stage, 'dependent');
   assert.equal(child.parentId, parent.id);
-  assert.equal(world.residents(child).length, 8);
+  assert.equal(world.residents(child).length, 12);
   assert.equal(child.houses.length, 0);
   assert.equal(parent.wood + child.wood, parentWood);
   assert.equal(parent.storage.reduce((sum, batch) => sum + batch.amount, 0) + child.storage.reduce((sum, batch) => sum + batch.amount, 0), parentFood);
   const restored = loadWorld(saveWorld(world));
-  assert.equal(restored.residents(restored.settlements[1]).length, 8);
+  assert.equal(restored.residents(restored.settlements[1]).length, 12);
   child.storage = []; // The colony has eaten its initial provisions.
   for (const person of world.residents(parent)) { person.hunger = 5; person.x = parent.x; person.y = parent.y; }
   world.planSupportConvoys();

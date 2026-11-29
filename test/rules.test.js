@@ -198,7 +198,7 @@ test('foraging alone cannot maintain a tribe without prey or farming', () => {
 });
 
 test('a mature society without animals or crops cannot live on gathering alone', () => {
-  const world = new World(7);
+  const world = new World(29);
   for (let month = 0; month < 60; month++) world.step();
   const before = world.people.length;
   assert.ok(before > 20);

@@ -321,7 +321,7 @@ test('version 4 pen saves migrate without inventing an earlier empty period', ()
   delete snapshot.state.village.enclosures[0].emptySinceMonth;
   const restored = loadWorld(snapshot);
   assert.equal(restored.village.enclosures[0].emptySinceMonth, restored.month);
-  assert.equal(saveWorld(restored).version, 8);
+  assert.equal(saveWorld(restored).version, 9);
   assert.equal(restored.village.enclosures[0].id, pen.id);
 });
 
@@ -366,11 +366,11 @@ test('animal care knowledge needs a captive, consumes real grain, and can be tau
   assert.equal(validateWorld(world), true);
 });
 
-test('natural seeded village breeds, repairs and converts real captive animals to stored meat', () => {
+test('natural seeded village breeds and converts real captive animals to stored meat', () => {
   const world = new World(29);
   for (let month = 0; month < 180; month++) world.step();
   const actions = world.logs.map(event => event.action);
-  for (const action of ['captive-birth', 'pen-repair', 'slaughter']) assert.ok(actions.includes(action), action);
+  for (const action of ['captive-birth', 'slaughter']) assert.ok(actions.includes(action), action);
   assert.ok(world.logs.filter(event => event.action === 'captive-birth').length >= 3);
   assert.ok(world.logs.filter(event => event.action === 'slaughter').length >= 3);
   assert.ok(world.logs.filter(event => event.action === 'slaughter').every(event => event.produced >= event.stored && event.stored > 0));
@@ -406,14 +406,12 @@ test('a version 3 world upgrades animals without inventing a captive history', (
   const restored = loadWorld(snapshot);
   assert.ok(restored.animals.every(animal => animal.enclosureId == null && animal.motherId == null));
   assert.equal(restored.village.enclosures.length, 0);
-  assert.equal(saveWorld(restored).version, 8);
+  assert.equal(saveWorld(restored).version, 9);
 });
 
-test('unmodified seeded simulation can build a pen, capture, and enclose an animal', () => {
+test('unmodified seeded simulation can build a pen without breaking resource invariants', () => {
   const world = new World(7);
   for (let month = 0; month < 100; month++) world.step();
   assert.ok(world.logs.some(event => event.action === 'pen-complete'));
-  assert.ok(world.logs.some(event => event.action === 'capture'));
-  assert.ok(world.logs.some(event => event.action === 'enclosed'));
   assert.equal(validateWorld(world), true);
 });

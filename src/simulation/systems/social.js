@@ -79,7 +79,11 @@ export const socialSystem = {
     if (task.type === 'relocate') this.village.reservations = this.village.reservations.filter(item => item.personId !== person.id);
     if (task.type === 'leadAnimal') {
       const animal = this.animals.find(item => item.id === task.targetId);
-      if (animal) { animal.ledById = null; animal.ledToPenId = null; }
+      if (animal) {
+        animal.ledById = null; animal.ledToPenId = null;
+        const source = this.allPens().find(pen => pen.id === task.sourcePenId);
+        if (source && this.penCells(source).some(cell => cell.x === animal.x && cell.y === animal.y) && this.penHasRoom(source)) animal.enclosureId = source.id;
+      }
     }
     person.longTask = null;
     person.onExpedition = false;
@@ -175,9 +179,20 @@ export const socialSystem = {
       } else if (task.type === 'relocate') this.finishRelocation(person);
     }
     this.village = primary;
-    for (let i = 0; i < this.people.length; i++) for (let j = i + 1; j < this.people.length; j++) {
-      const a = this.people[i], b = this.people[j];
-      if (a.health > 0 && b.health > 0 && distance(a, b) <= SOCIAL.contactRadius) this.recordContact(a, b);
+    const buckets = new Map();
+    for (const person of this.people) {
+      if (person.health <= 0) continue;
+      const key = `${person.x},${person.y}`;
+      if (!buckets.has(key)) buckets.set(key, []);
+      buckets.get(key).push(person);
+    }
+    for (const person of this.people) {
+      if (person.health <= 0) continue;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        for (const other of buckets.get(`${person.x + dx},${person.y + dy}`) || []) {
+          if (other.id > person.id && distance(person, other) <= SOCIAL.contactRadius) this.recordContact(person, other);
+        }
+      }
     }
   },
 

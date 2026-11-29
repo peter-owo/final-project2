@@ -54,5 +54,5 @@ test('version 1 saves migrate global technology to individual knowledge and phys
   const restored = loadWorld(legacy);
   assert.equal(restored.village.fields.length, 2);
   assert.ok(restored.people.every(person => restored.knows(person, 'farming')));
-  assert.equal(saveWorld(restored).version, 8);
+  assert.equal(saveWorld(restored).version, 9);
 });
