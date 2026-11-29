@@ -30,6 +30,7 @@ export function validateWorld(world) {
     if (person.longTask?.type === 'carePen' && (!world.allPens().some(pen => pen.id === person.longTask.penId) || !['repair', 'feed', 'slaughter'].includes(person.longTask.kind))) errors.push(`invalid pen care for ${person.id}`);
     if (!world.settlements?.some(place => place.id === person.settlementId) || !Array.isArray(person.threatMemory) || !person.exploration || !finite(person.riskTolerance) || person.riskTolerance < 0 || person.riskTolerance > 1) errors.push(`invalid frontier state for ${person.id}`);
     if (person.expeditionId != null && !world.expeditions.some(team => team.id === person.expeditionId && team.memberIds.includes(person.id))) errors.push(`missing expedition for ${person.id}`);
+    if (person.conflictId != null && !world.conflicts?.some(conflict => conflict.id === person.conflictId && conflict.status === 'active' && conflict.participantIds?.[world.settlementOf(person).polityId]?.includes(person.id))) errors.push(`missing conflict assignment for ${person.id}`);
     if (person.motherId === person.id || person.fatherId === person.id) errors.push(`self parent for ${person.id}`);
   }
   if (!Array.isArray(world.settlements) || !world.settlements.length || !world.settlements.includes(world.village) || !nonnegative(world.feedUsedThisMonth)) errors.push('invalid settlement');

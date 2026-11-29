@@ -80,7 +80,7 @@ export function renderSnapshot(ui, snapshot) {
   add('承載估計（糧 / 屋）', `${pop?.carryingCapacity.food ?? '未知'} / ${pop?.carryingCapacity.housing ?? '未知'}`);
   add('住宅 / 農田 / 牧場', `${snapshot.houses} / ${snapshot.fields} / ${snapshot.pens}`);
   add('工具與建材', `${snapshot.tools} 件 · 木 ${snapshot.wood.toFixed(1)}`);
-  add('邊境衝突', snapshot.conflicts.length ? `${snapshot.conflicts.length} 處` : '無');
+  add('邊境爭議', snapshot.conflicts.length ? snapshot.conflicts.map(item => item.status).join('、') : '無');
   add('成長限制', pop?.bottleneck || snapshot.bottleneck);
   const details = node('details', 'snapshot-more');
   details.append(node('summary', '', '詳細人口、生產與工程'));
@@ -88,6 +88,8 @@ export function renderSnapshot(ui, snapshot) {
   section = details;
   add('發展階段', ({ independent: '獨立聚落', dependent: '依賴殖居地', 'semi-independent': '半自給聚落', annexed: '附屬聚落', abandoned: '荒廢聚落' })[snapshot.stage] || snapshot.stage);
   add('聚落層級', snapshot.tier);
+  add('政治狀態 / 自治能力', `${snapshot.polityStatus} / ${snapshot.autonomyScore ?? '未知'}`);
+  add('共同體發展目標', snapshot.polityGoals.join('、') || '未設定');
   if (snapshot.parentName) add('母聚落', snapshot.parentName);
   if (pop) {
     add('近十年出生 / 死亡', `${pop.decade.births} / ${pop.decade.deaths}`);

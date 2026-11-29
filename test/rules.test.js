@@ -205,7 +205,11 @@ test('a mature society without animals or crops cannot live on gathering alone',
   world.animals = [];
   world.village.fields = []; world.village.farmPlots = 0; world.village.seeds = 0;
   for (const person of world.people) delete person.knowledge.farming;
-  for (let month = 0; month < 100; month++) world.step();
+  for (let month = 0; month < 100; month++) {
+    for (const place of world.settlements) { place.fields = []; place.farmPlots = 0; place.seeds = 0; }
+    for (const person of world.people) delete person.knowledge.farming;
+    world.step();
+  }
   assert.ok(world.people.length < before);
   assert.equal(world.foodByType().meat, 0);
   assert.ok(world.totalFood() <= world.storageCapacity());

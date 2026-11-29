@@ -100,6 +100,7 @@ export const workSystem = {
     if (!house || this.village.wood < HOUSE.repairWood || person.hunger >= ACTIONS.buildShelter.maximumWorkerHunger) return false;
     this.village.wood -= HOUSE.repairWood;
     house.health = Math.min(BUILDINGS[house.type].health, house.health + HOUSE.repairHealth);
+    house.lastMaintainedTime = this.month;
     person.hunger = clamp(person.hunger + HOUSE.repairHunger, 0, LIFE.maximumHunger);
     person.task = '修理房子';
     this.log(`村民修理了 (${house.x}, ${house.y}) 的房子。`, 'normal');

@@ -10,7 +10,7 @@ export const settlementSystem = {
     return reachable.length ? reachable[Math.floor(this.rand() * Math.min(reachable.length, 12))] : null;
   },
 
-  makeHouse(type, site) { return { id: ++this.id, type, x: site.x, y: site.y, health: BUILDINGS[type].health, age: 0 }; },
+  makeHouse(type, site) { return { id: ++this.id, type, x: site.x, y: site.y, health: BUILDINGS[type].health, age: 0, ownerId: this.village?.polityId ?? null, managingSettlementId: this.village?.id ?? null, lastUsedTime: this.month, lastMaintainedTime: this.month, condition: 100, occupancy: 0, abandonmentStatus: 'managed', repairCost: 0, reuseValue: BUILDINGS[type].residents * 5 + BUILDINGS[type].storage }; },
 
   homeOf(person) { return (this.settlements?.flatMap(place => place.houses) || this.village.houses).find(house => house.id === person.homeId) || null; },
 

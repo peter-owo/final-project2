@@ -58,7 +58,7 @@ export const developmentSystem = {
       const housingShortage = Math.max(0, residents.length + 2 - this.housingCapacity() - place.construction.reduce((sum, site) => sum + (site.type === 'stone' ? 12 : site.type === 'wood' ? 8 : 4), 0));
       const storageShortage = Math.max(0, residents.length * 5 - this.storageCapacity());
       const feedShortage = Math.max(0, this.animals.filter(animal => animal.enclosureId != null && place.enclosures.some(pen => pen.id === animal.enclosureId)).length * 0.5 - this.foodByType().grain);
-      const threats = this.logs.filter(event => event.month >= this.month - 12 && ['crop-damage', 'predator-attack', 'pen-attack'].includes(event.action) && distance(event, place) < 12).length;
+      const threats = this.logs.filter(event => event.month >= this.month - 12 && ['crop-damage', 'predator-attack', 'pen-attack'].includes(event.action) && distance(event, place) < 12).length + Math.max(0, Math.floor(((place.borderPressure || 0) - 40) / 20));
       const farmNeed = farmDeficit > 0 && reserveMonths < DEVELOPMENT.reserveMonths * 2 && projectedFarms + otherIncome < demand + waste && production.candidates.find(candidate => candidate.id === 'new-farm')?.feasible;
       let bottleneck = !residents.length ? '無居民' : reserveMonths < 1 && !place.fields.length ? '缺乏農田' : reserveMonths < 1 && losses ? '農田受損' : reserveMonths < 1 && place.fields.length >= workers.length * 1.5 ? '耕作人力不足' : reserveMonths < 1 && workers.length < residents.length * 0.45 ? '勞動力不足' : reserveMonths < 1 && storageShortage ? '糧食與倉儲不足' : reserveMonths < 1 ? '糧食產出不足' : housingShortage ? '住宅不足' : '可持續發展';
       const needs = { food: Math.max(0, demand - foodIn + waste), farm: farmNeed ? farmDeficit : 0, husbandry: place.enclosures.some(pen => this.penOccupancy(pen) >= 2) && reserveMonths >= 1.5 ? 1 : 0, feed: feedShortage, housing: housingShortage, storage: storageShortage, defense: threats, land: farmNeed && !this.developmentSite(place, 'farm') ? 1 : 0, resources: Math.max(0, 25 - place.wood), exploration: reserveMonths > DEVELOPMENT.colonizationReserveMonths ? 1 : 0 };
@@ -173,7 +173,7 @@ export const developmentSystem = {
       if (project.kind === 'farm') {
         const cell = this.getCell(project.x, project.y);
         if (cell && !cell.tree && !cell.barrier) {
-          place.fields.push({ id: project.id, x: cell.x, y: cell.y, phase: 'growing', age: 0, growth: 0, viability: 1, damage: 0, lastDamageMonth: null, care: 0, soil: Math.round(cell.fertility * 100), managerId: project.participants[0] ?? null });
+          place.fields.push({ id: project.id, x: cell.x, y: cell.y, phase: 'growing', age: 0, growth: 0, viability: 1, damage: 0, lastDamageMonth: null, care: 0, soil: Math.round(cell.fertility * 100), managerId: project.participants[0] ?? null, ownerId: place.polityId, managingSettlementId: place.id, lastUsedTime: this.month, lastMaintainedTime: this.month, condition: 100, occupancy: 1, abandonmentStatus: 'managed', repairCost: 0, reuseValue: DEVELOPMENT.expectedFieldNutritionPerMonth });
           place.farmPlots = place.fields.length;
           cell.landPreparation = 100; cell.development = Math.max(cell.development || 0, 60); cell.landUse = 'farm'; cell.ownerSettlementId = place.id;
         } else { place.wood += project.materials.wood; place.seeds += project.materials.seeds; }

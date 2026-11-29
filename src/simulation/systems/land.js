@@ -13,7 +13,7 @@ export const landSystem = {
         const owner = this.settlements.find(place => place.id === cell.ownerSettlementId);
         if (owner) {
           for (const witness of this.residents(owner).filter(person => distance(person, cell) <= 5)) this.rememberThreat(witness, 'encroachment', cell, effort);
-          if (this.month - (owner.lastIncursionLogMonth ?? -100) >= 3) {
+          if (owner.status !== 'abandoned' && this.month - (owner.lastIncursionLogMonth ?? -100) >= 3) {
             owner.lastIncursionLogMonth = this.month;
             this.log(`${owner.name}察覺其他聚落在已占用土地上活動。`, 'settlement', { action: 'land-incursion', settlementId: owner.id, intruderSettlementId: settlementId, x, y });
           }

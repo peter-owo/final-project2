@@ -104,7 +104,7 @@ export const husbandrySystem = {
         } else { this.village.wood += site.materials.wood; this.village.thatch += site.materials.thatch; }
         continue;
       }
-      this.village.enclosures.push({ id: site.id, x: site.x, y: site.y, entranceX: site.x, entranceY: site.y, cells: this.penFootprint(site).map(cell => ({ x: cell.x, y: cell.y })), health: HUSBANDRY.pen.health, managerId: site.managerId, breedingGoal: 'docility', builtMonth: this.month, emptySinceMonth: this.month });
+      this.village.enclosures.push({ id: site.id, x: site.x, y: site.y, entranceX: site.x, entranceY: site.y, cells: this.penFootprint(site).map(cell => ({ x: cell.x, y: cell.y })), health: HUSBANDRY.pen.health, managerId: site.managerId, breedingGoal: 'docility', builtMonth: this.month, emptySinceMonth: this.month, ownerId: this.village.polityId, managingSettlementId: this.village.id, lastUsedTime: this.month, lastMaintainedTime: this.month, condition: 100, occupancy: 0, abandonmentStatus: 'managed', repairCost: 0, reuseValue: this.penFootprint(site).length * 5 });
       for (const cell of this.penFootprint(site)) { cell.landPreparation = Math.max(cell.landPreparation || 0, 55); cell.landUse = 'pasture'; cell.ownerSettlementId = this.village.id; }
       this.log(`(${site.x}, ${site.y}) 的木柵圈完工，可容納 ${HUSBANDRY.pen.capacity} 隻動物。`, 'husbandry', { action: 'pen-complete', penId: site.id, x: site.x, y: site.y });
     }
@@ -222,6 +222,7 @@ export const husbandrySystem = {
     this.village.wood -= HUSBANDRY.repairWood;
     this.village.husbandryLaborThisMonth = (this.village.husbandryLaborThisMonth || 0) + 1;
     pen.health = Math.min(HUSBANDRY.pen.health, pen.health + HUSBANDRY.repairHealth);
+    pen.lastMaintainedTime = this.month;
     person.hunger = clamp(person.hunger + HUSBANDRY.captureLaborHunger, 0, LIFE.maximumHunger);
     person.task = '修理木柵圈';
     this.log(`${person.id} 號村民消耗 ${HUSBANDRY.repairWood} 木頭修理 ${pen.id} 號木柵圈。`, 'husbandry', { actorId: person.id, penId: pen.id, action: 'pen-repair' });

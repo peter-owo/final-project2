@@ -79,8 +79,8 @@ export function renderWorld(canvas, world, selected = null, aim = false, layer =
         const polity = world.polities.find(item => item.id === place?.polityId);
         ctx.fillStyle = place ? `${layer === 'polity' ? (placeById.get(polity?.capitalId)?.color || place.color) : place.color}88` : 'rgba(25,38,39,.48)';
       } else if (layer === 'conflict') {
-        const active = world.conflicts.some(item => item.status === 'active' && Math.abs(item.border.x - cell.x) <= 2 && Math.abs(item.border.y - cell.y) <= 2);
-        ctx.fillStyle = active ? 'rgba(220,65,72,.68)' : `rgba(211,71,71,${Math.max(0.04, (cell.contestation || 0) * 0.4)})`;
+        const dispute = world.conflicts.find(item => ['proposed', 'negotiating', 'active'].includes(item.status) && Math.abs(item.border.x - cell.x) <= 2 && Math.abs(item.border.y - cell.y) <= 2);
+        ctx.fillStyle = dispute ? dispute.status === 'active' ? 'rgba(220,65,72,.68)' : 'rgba(235,174,68,.52)' : `rgba(211,71,71,${Math.max(0.04, (cell.contestation || 0) * 0.4)})`;
       } else ctx.fillStyle = `rgba(${layer === 'security' || layer === 'control' ? '61,170,118' : layer === 'contest' ? '211,71,71' : layer === 'resources' ? '101,179,225' : '235,183,75'},${Math.max(0.06, value / 135)})`;
       ctx.fillRect(x, y, TILE, TILE);
     }

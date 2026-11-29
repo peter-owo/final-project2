@@ -53,7 +53,7 @@ test('food stored during daily simulation remains in the monthly production ledg
   assert.ok(world.village.economyHistory.at(-1).foodIn >= contribution);
 });
 
-test('a disputed border enters conflict without instantly annexing a settlement', () => {
+test('a disputed border creates contact without instantly starting a war or annexation', () => {
   const world = new World(814, { width: 44, height: 32 });
   const origin = world.village;
   const site = world.nearbyCells(origin, 7, cell => Math.abs(cell.x - origin.x) + Math.abs(cell.y - origin.y) >= 4)[0];
@@ -67,8 +67,15 @@ test('a disputed border enters conflict without instantly annexing a settlement'
   for (const person of world.people.slice(0, 3)) { person.settlementId = rival.id; person.homeId = null; rival.lastResidentIds.push(person.id); }
   for (const cell of world.nearbyCells(origin, 9).slice(0, 30)) world.territory[`${cell.x},${cell.y}`] = { [origin.id]: 60, [rival.id]: 60 };
   for (let month = 1; month <= 3; month++) { world.month = month; world.updateBorderRelations(); }
-  assert.equal(world.conflicts.length, 1);
-  assert.equal(world.conflicts[0].status, 'active');
+  assert.ok(world.polities[0].relations[polity.id]);
+  assert.equal(world.conflicts.length, 0);
+  const dispute = { id: ++world.id, a: world.polities[0].id, b: polity.id, aggressorId: world.polities[0].id, defenderId: polity.id, status: 'proposed', proposedMonth: world.month, border: { x: site.x, y: site.y } };
+  world.conflicts.push(dispute);
+  world.updateConflicts();
+  assert.equal(dispute.status, 'negotiating');
+  world.month++;
+  world.updateConflicts();
+  assert.equal(dispute.status, 'resolved');
   assert.equal(rival.polityId, polity.id);
   assert.equal(rival.stage, 'independent');
 });
@@ -95,5 +102,50 @@ test('connected settlements in one polity merge residents and buildings once', (
   assert.equal(world.settlements.length, 1);
   assert.equal(parent.houses.length, houses);
   assert.equal(world.residents(parent).length, world.people.length);
+  assert.equal(validateWorld(world), true);
+});
+
+test('a visited abandoned house is reclaimed with labor and wood, keeping its ID', () => {
+  const world = new World(816, { width: 44, height: 32 });
+  const parent = world.village;
+  const site = world.nearbyCells(parent, 6, cell => Math.abs(cell.x - parent.x) + Math.abs(cell.y - parent.y) >= 4)[0];
+  const house = world.makeHouse('thatch', site);
+  house.claimMonths = 2;
+  house.claimantId = parent.id;
+  const ruin = { ...structuredClone(parent), id: ++world.id, name: 'Ruin', x: site.x, y: site.y, status: 'abandoned', stage: 'abandoned', abandonedSinceMonth: 0,
+    houses: [house], storage: [], construction: [], fields: [], reservations: [], enclosures: [], penConstruction: [], defenseProjects: [], farmPlots: 0, populationHistory: [], lastResidentIds: [] };
+  world.settlements.push(ruin);
+  world.polities[0].settlementIds.push(ruin.id);
+  world.month = 12;
+  world.territory[`${site.x},${site.y}`] = { [parent.id]: 80, [ruin.id]: 5 };
+  world.people[0].x = site.x; world.people[0].y = site.y;
+  const wood = parent.wood;
+  world.reclaimAbandonedAssets();
+  assert.equal(ruin.houses.length, 0);
+  assert.ok(parent.houses.some(item => item.id === house.id));
+  assert.equal(parent.wood, wood - 2);
+  assert.equal(validateWorld(world), true);
+});
+
+test('active border conflict mobilizes real residents with finite carried food', () => {
+  const world = new World(817, { width: 44, height: 32 });
+  const parent = world.village;
+  const site = world.nearbyCells(parent, 6, cell => Math.abs(cell.x - parent.x) + Math.abs(cell.y - parent.y) >= 4)[0];
+  const rival = { ...structuredClone(parent), id: ++world.id, name: 'Border village', x: site.x, y: site.y, parentId: null, houses: [world.makeHouse('thatch', site)], storage: [], construction: [], fields: [], reservations: [], enclosures: [], penConstruction: [], defenseProjects: [], farmPlots: 0, economyHistory: [], populationHistory: [], lastResidentIds: [], status: 'active', stage: 'independent' };
+  world.settlements.push(rival);
+  const polity = world.makePolity(rival); rival.polityId = polity.id; world.polities.push(polity);
+  for (const person of world.people.slice(0, 3)) { person.settlementId = rival.id; person.homeId = null; rival.lastResidentIds.push(person.id); }
+  world.withSettlement(rival, () => world.storeFood('grain', 3));
+  const originFood = parent.storage.reduce((total, batch) => total + batch.amount, 0);
+  const rivalFood = rival.storage.reduce((total, batch) => total + batch.amount, 0);
+  const conflict = { id: ++world.id, a: world.polities[0].id, b: polity.id, status: 'active', startedMonth: world.month, border: { x: site.x, y: site.y }, participantIds: {}, provisions: { [world.polities[0].id]: 0, [polity.id]: 0 }, losses: { [world.polities[0].id]: 0, [polity.id]: 0 } };
+  world.conflicts.push(conflict);
+  world.updateConflicts();
+  assert.equal(conflict.status, 'active');
+  assert.ok(conflict.participantIds[conflict.a].length > 0 && conflict.participantIds[conflict.b].length > 0);
+  assert.ok(parent.storage.reduce((total, batch) => total + batch.amount, 0) < originFood);
+  assert.ok(rival.storage.reduce((total, batch) => total + batch.amount, 0) < rivalFood);
+  world.advanceConflictDay();
+  assert.ok(world.people.some(person => person.conflictId === conflict.id && person.task === '邊境防衛'));
   assert.equal(validateWorld(world), true);
 });

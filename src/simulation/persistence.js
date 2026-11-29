@@ -141,7 +141,23 @@ export function loadWorld(snapshot) {
       polity.settlementIds.push(place.id);
     }
   }
-  for (const person of state.people || []) { person.supportId ??= null; person.nutritionHistory ??= []; person.skills ??= {}; person.lastSkillWorkMonth ??= {}; }
+  for (const polity of state.polities) {
+    polity.governanceType ??= 'council';
+    polity.centralization ??= 50;
+    polity.cohesion ??= 50;
+    polity.status ??= 'active';
+    polity.knownPolities ??= [];
+    polity.activeConflicts ??= [];
+    polity.developmentGoals ??= [];
+    polity.traits ??= { cooperation: 50, caution: 50, ambition: 50 };
+    for (const key of ['expansionism', 'aggressiveness', 'cooperativeness', 'riskTolerance', 'territoriality', 'conservatism', 'innovation', 'centralization', 'culturalCohesion']) polity.traits[key] ??= 50;
+    for (const relation of Object.values(polity.relations || {})) {
+      relation.familiarity ??= 0; relation.trust ??= 50; relation.hostility ??= 10; relation.pressure ??= 0;
+      relation.grievance ??= 0; relation.cooperation ??= 0; relation.resourceCompetition ??= 0;
+      relation.territorialLoss ??= 0; relation.economicDependency ??= 0; relation.perceivedThreat ??= 0; relation.tradeValue ??= 0;
+    }
+  }
+  for (const person of state.people || []) { person.supportId ??= null; person.conflictId ??= null; person.conflictRations ??= []; person.nutritionHistory ??= []; person.skills ??= {}; person.lastSkillWorkMonth ??= {}; }
   for (const cell of state.cells.flat()) {
     cell.naturalTerrain ??= cell.terrain;
     cell.landPreparation ??= 0;

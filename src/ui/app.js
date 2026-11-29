@@ -36,7 +36,7 @@ settlementPanel.innerHTML = '<div class="section-heading"><span class="eyebrow">
 document.querySelector('.left-sidebar').append(settlementPanel);
 const observer = createObserverUI(layerPicker);
 function updateGlobal() {
-  observer.global.textContent = `第 ${world.year} 年 · ${world.season} · 第 ${world.day + 1} 天　│　人口 ${world.people.length}　│　聚落 ${world.settlements.length}　│　${speed ? `${speed}×` : '暫停'}`;
+  observer.global.textContent = `第 ${world.year} 年 · ${world.season} · 第 ${world.day + 1} 天　│　人口 ${world.people.length}　│　聚落 ${world.settlements.length}　│　共同體 ${world.polities.filter(item => item.status !== 'extinct').length}　│　${speed ? `${speed}×` : '暫停'}`;
   $('stageTitle').textContent = pendingEvent ? `選擇${eventLabels[pendingEvent]}的發生位置` : speed ? `${world.phase === 'night' ? '夜晚' : '白天'} · 第 ${world.day + 1} 天` : '時間已暫停';
   if (observer.debug.open) {
     world.profile('UI Update', () => { updateStats(); updateDetails(); });

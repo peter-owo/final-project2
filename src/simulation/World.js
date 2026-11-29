@@ -145,7 +145,7 @@ export class World {
   }
 
   advanceTick() {
-    if (this.phase === 'day') { this.advanceDay(); this.advanceSocialDay(); this.advanceExpeditionsDay(); this.advanceSupportDay(); this.phase = 'night'; }
+    if (this.phase === 'day') { this.advanceDay(); this.advanceSocialDay(); this.advanceExpeditionsDay(); this.advanceSupportDay(); this.advanceConflictDay(); this.phase = 'night'; }
     else {
       this.advanceNight(); this.day++;
       this.phase = 'day';

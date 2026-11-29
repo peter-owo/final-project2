@@ -46,7 +46,9 @@ export const knowledgeSystem = {
       const surplus = clamp(reserve / COGNITION.foodReservePerPerson, 0, 1);
       const information = clamp(record.evidence / (rule.evidence * 2), 0, 1);
       const foodRisk = kind === 'farming' && !this.village.fields.length ? clamp((90 - reserveDays) / 90, 0, 1) * 0.3 : 0;
-      const utility = survival * 0.3 + surplus * 0.25 + information * 0.2 + person.traits.curiosity * 0.25 - (rule.duration / 12) * 0.15 + foodRisk;
+      const polity = this.polities.find(item => item.id === this.village.polityId);
+      const learningCulture = ((polity?.traits.innovation ?? 50) - 50) / 500;
+      const utility = survival * 0.3 + surplus * 0.25 + information * 0.2 + person.traits.curiosity * 0.25 - (rule.duration / 12) * 0.15 + foodRisk + learningCulture;
       return { kind, utility: Number(utility.toFixed(3)), reason: `證據 ${record.evidence}、每人儲糧 ${reserve.toFixed(1)} 營養` };
     }).sort((a, b) => b.utility - a.utility);
   },

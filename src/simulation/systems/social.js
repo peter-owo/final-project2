@@ -155,6 +155,7 @@ export const socialSystem = {
       if (person.health <= 0) continue;
       this.village = this.settlementOf(person);
       if (person.expeditionId != null) { person.onExpedition = true; continue; }
+      if (person.conflictId != null && this.conflicts.some(conflict => conflict.id === person.conflictId && conflict.status === 'active')) { person.onExpedition = true; continue; }
       person.socialNeed = clamp(person.socialNeed + SOCIAL.dailyNeedGain, 0, 100);
       if (person.longTask && this.absoluteDay() > person.longTask.expiresDay) this.cancelLongTask(person, '會面或搬遷期限已到');
       if (!person.longTask && !person.plan) {

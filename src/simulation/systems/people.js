@@ -4,7 +4,7 @@ import { clamp, distance } from '../math.js';
 export const peopleSystem = {
   makePerson(x, y, age = 0, sex = this.rand() < 0.5 ? 'f' : 'm') {
     const id = ++this.id;
-    return { id, x, y, age, sex, hunger: HUMAN.initialHungerMin + this.rand() * HUMAN.initialHungerRandom, health: HUMAN.initialHealth, injury: 0, disease: 0, pregnant: 0, cooldown: 0, nutritionHistory: [], skills: {}, homeId: null, temporaryShelterId: null, householdId: null, motherId: null, fatherId: null, caregiverId: null, partnerId: null, pregnancyFatherId: null, lastConceptionContactDay: -1, socialNeed: 12, knownPeople: [], animalObservations: 0, threatMemory: [], husbandryFailures: [], settlementId: this.village?.id ?? null, expeditionId: null, exploration: {}, cargo: [], riskTolerance: ((id * 37 + this.seed * 11) % 100) / 100, longTask: null, relocationCooldownUntil: 0, lastSocialContactDay: -1, sheltered: false, outsideNights: 0, onExpedition: false, lastHuntMonth: -1, task: '探索', traits: { curiosity: this.rand(), patience: this.rand() }, knowledge: {}, plan: null, decision: null };
+    return { id, x, y, age, sex, hunger: HUMAN.initialHungerMin + this.rand() * HUMAN.initialHungerRandom, health: HUMAN.initialHealth, injury: 0, disease: 0, pregnant: 0, cooldown: 0, nutritionHistory: [], skills: {}, homeId: null, temporaryShelterId: null, householdId: null, motherId: null, fatherId: null, caregiverId: null, partnerId: null, pregnancyFatherId: null, lastConceptionContactDay: -1, socialNeed: 12, knownPeople: [], animalObservations: 0, threatMemory: [], husbandryFailures: [], settlementId: this.village?.id ?? null, expeditionId: null, conflictId: null, conflictRations: [], exploration: {}, cargo: [], riskTolerance: ((id * 37 + this.seed * 11) % 100) / 100, longTask: null, relocationCooldownUntil: 0, lastSocialContactDay: -1, sheltered: false, outsideNights: 0, onExpedition: false, lastHuntMonth: -1, task: '探索', traits: { curiosity: this.rand(), patience: this.rand() }, knowledge: {}, plan: null, decision: null };
   },
 
   updatePeople() {
@@ -47,6 +47,7 @@ export const peopleSystem = {
         else if (caregiver && distance(person, caregiver) > 1) this.moveToward(person, caregiver, 1);
         person.task = '接受照護';
       }
+      else if (person.conflictId != null && this.conflicts.some(conflict => conflict.id === person.conflictId && conflict.status === 'active')) { person.onExpedition = true; person.task = '邊境防衛'; }
       else if (this.cargoAmount(person) >= 6 && distance(person, this.village) > 1) { this.moveToward(person, this.village, 1); person.task = '運送物資'; }
       else if (person.health < ACTIONS.rest.whenHealthBelow && person.hunger < ACTIONS.rest.maximumHunger) { person.health += ACTIONS.rest.healthRecovery; person.task = '休養'; }
       else if (person.expeditionId != null) { person.task = '遠征探索中'; }
@@ -220,6 +221,7 @@ export const peopleSystem = {
       if (person.health <= 0) continue;
       this.village = this.settlementOf(person);
       if (person.age < SOCIAL.childWorkAgeMonths) continue;
+      if (person.conflictId != null && this.conflicts.some(conflict => conflict.id === person.conflictId && conflict.status === 'active')) { person.onExpedition = true; continue; }
       if (person.expeditionId != null || person.supportId != null) continue;
       if (this.cargoAmount(person) > 0) {
         for (let step = 0; step < DAY.dayTravel && distance(person, this.village) > 1; step++) this.moveToward(person, this.village, 1);
@@ -237,6 +239,15 @@ export const peopleSystem = {
         continue;
       }
       if ((!assignedRole || assignedRole === 'build') && this.workDefense(person)) continue;
+      if (assignedRole === 'resources' && this.village.reuseTarget && (this.village.production?.reserveDays || 0) >= 60 && !this.cargoAmount(person)) {
+        const target = this.village.reuseTarget;
+        for (let step = 0; step < DAY.dayTravel && distance(person, target) > 1; step++) this.moveToward(person, target, 1);
+        person.hunger = clamp(person.hunger + ACTIONS.walk.hungerCost, 0, LIFE.maximumHunger);
+        person.onExpedition = distance(person, target) > 1;
+        person.task = person.onExpedition ? '前往荒廢設施' : '勘查荒廢設施';
+        if (!person.onExpedition) this.recordLandActivity(target.x, target.y, person.settlementId, 5, 'survey');
+        continue;
+      }
       if (person.onExpedition && !person.longTask) {
         if (person.task === '尋找木材') {
           const timber = this.nearbyCells(this.village, 14, tile => tile.tree?.size >= TREE.minimumChopSize).sort((a, b) => distance(a, person) - distance(b, person))[0];

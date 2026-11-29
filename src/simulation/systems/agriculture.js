@@ -43,7 +43,7 @@ export const agricultureSystem = {
     if (!cell) return false;
     this.village.wood -= CROPS.plotWoodCost;
     this.village.seeds -= CROPS.plotSeedCost;
-    this.village.fields.push({ id: ++this.id, x: cell.x, y: cell.y, phase: 'growing', age: 0, growth: 0, viability: 1, damage: 0, lastDamageMonth: null, care: 0, soil: Math.round(cell.fertility * 100), managerId: person.id });
+    this.village.fields.push({ id: ++this.id, x: cell.x, y: cell.y, phase: 'growing', age: 0, growth: 0, viability: 1, damage: 0, lastDamageMonth: null, care: 0, soil: Math.round(cell.fertility * 100), managerId: person.id, ownerId: this.village.polityId, managingSettlementId: this.village.id, lastUsedTime: this.month, lastMaintainedTime: this.month, condition: 100, occupancy: 1, abandonmentStatus: 'managed', repairCost: 0, reuseValue: 17 });
     cell.landPreparation = 100; cell.development = Math.max(cell.development || 0, 60); cell.landUse = 'farm'; cell.ownerSettlementId = this.village.id;
     this.village.farmPlots = this.village.fields.length;
     person.hunger = clamp(person.hunger + ACTIONS.openFarmPlot.hungerCost, 0, LIFE.maximumHunger);
