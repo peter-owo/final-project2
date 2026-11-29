@@ -1,4 +1,4 @@
-import { TERRAIN, LIFE, ANIMAL, PLANTS, TREE, ACTIONS, HOUSE, BUILDINGS } from '../../../rules/index.js';
+import { TERRAIN, LIFE, ANIMAL, PLANTS, TREE, ACTIONS, HOUSE, BUILDINGS, FOOD } from '../../../rules/index.js';
 import { clamp, distance } from '../math.js';
 
 export const workSystem = {
@@ -50,6 +50,8 @@ export const workSystem = {
     this.packCargo(person, 'thatch', thatch);
     person.hunger = clamp(person.hunger + ACTIONS.forage.hungerCost, 0, LIFE.maximumHunger);
     this.packCargo(person, 'berries', gathered);
+    this.village.gatherLaborThisMonth = (this.village.gatherLaborThisMonth || 0) + 1;
+    this.village.gatherNutritionThisMonth = (this.village.gatherNutritionThisMonth || 0) + gathered * FOOD.berries.nutrition;
     if (gathered > 0 && this.rand() < ACTIONS.forage.berrySeedChance) this.village.seeds++;
     person.task = gathered > 0 ? '採集食物' : '割取茅草';
     if (cell.tree && cell.tree.age >= TREE.matureAge && this.rand() < TREE.seedDropChance) this.village.seeds++;
@@ -60,10 +62,12 @@ export const workSystem = {
   hunt(person, prey) {
     if (!prey || prey.health <= 0 || prey.enclosureId != null || prey.ledById != null || distance(person, prey) > ACTIONS.hunt.searchRadius || person.hunger >= ACTIONS.hunt.maximumHunterHunger) return false;
     person.hunger = clamp(person.hunger + ACTIONS.hunt.hungerCost, 0, LIFE.maximumHunger);
+    this.village.huntLaborThisMonth = (this.village.huntLaborThisMonth || 0) + 1;
+    this.recordLandActivity(prey.x, prey.y, person.settlementId, 1, 'hunting');
     if (this.rand() < (this.knows(person, 'tools') ? ACTIONS.hunt.chanceWithTools : ACTIONS.hunt.chanceWithoutTools)) {
       prey.health -= ACTIONS.hunt.damage;
       prey.injury += ACTIONS.hunt.damage * ANIMAL.preyWoundFraction;
-      if (prey.health <= 0) this.packCargo(person, 'meat', ACTIONS.hunt.meatOnKill);
+      if (prey.health <= 0) this.village.huntNutritionThisMonth = (this.village.huntNutritionThisMonth || 0) + this.packCargo(person, 'meat', ACTIONS.hunt.meatOnKill) * FOOD.meat.nutrition;
     }
     if (this.rand() < ACTIONS.hunt.injuryChance) { person.health -= ACTIONS.hunt.injuryDamage; person.injury += ACTIONS.hunt.injuryDamage; }
     person.task = '狩獵';

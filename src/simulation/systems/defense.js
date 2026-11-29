@@ -104,7 +104,7 @@ export const defenseSystem = {
   finishDefenseProjects() {
     for (const project of this.village.defenseProjects.filter(site => site.progress >= DEFENSE.projectWork)) {
       const cell = this.getCell(project.x, project.y);
-      if (cell && cell.terrain !== 'water') cell.barrier = { id: project.id, kind: project.kind, health: DEFENSE.kinds[project.kind].health, settlementId: project.settlementId };
+      if (cell && cell.terrain !== 'water') { cell.barrier = { id: project.id, kind: project.kind, health: DEFENSE.kinds[project.kind].health, settlementId: project.settlementId }; this.markTopologyChanged(); }
       this.log(`${DEFENSE.kinds[project.kind].name}在 (${project.x}, ${project.y}) 完工。`, 'defense', { action: 'defense-complete', barrierId: project.id, kind: project.kind, x: project.x, y: project.y });
     }
     this.village.defenseProjects = this.village.defenseProjects.filter(site => site.progress < DEFENSE.projectWork);
@@ -114,7 +114,7 @@ export const defenseSystem = {
       const barrier = cell.barrier;
       if (!barrier) continue;
       barrier.health -= DEFENSE.wearPerMonth + (cell.hazard === 'fire' ? 15 : 0) + (cell.hazard === 'flood' ? 10 : 0);
-      if (barrier.health <= 0) { cell.barrier = null; this.log(`(${cell.x}, ${cell.y}) 的防禦工事損毀，出現缺口。`, 'loss', { action: 'barrier-destroyed', x: cell.x, y: cell.y, barrierId: barrier.id }); }
+      if (barrier.health <= 0) { cell.barrier = null; this.markTopologyChanged(); this.log(`(${cell.x}, ${cell.y}) 的防禦工事損毀，出現缺口。`, 'loss', { action: 'barrier-destroyed', x: cell.x, y: cell.y, barrierId: barrier.id }); }
     }
   },
   repairDefense(person) {

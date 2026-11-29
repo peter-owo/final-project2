@@ -1,9 +1,9 @@
 import { World } from './World.js';
 import { validateWorld } from './validate.js';
-import { KNOWLEDGE } from '../../rules/index.js';
+import { KNOWLEDGE, PERFORMANCE } from '../../rules/index.js';
 
 export const SAVE_FORMAT = 'island-chronicle-world';
-export const SAVE_VERSION = 7;
+export const SAVE_VERSION = 8;
 
 function upgradeV1(oldState) {
   const state = structuredClone(oldState);
@@ -86,7 +86,7 @@ export function saveWorld(world) {
 }
 
 export function loadWorld(snapshot) {
-  if (!snapshot || snapshot.format !== SAVE_FORMAT || ![1, 2, 3, 4, 5, 6, SAVE_VERSION].includes(snapshot.version) || !snapshot.state || typeof snapshot.state !== 'object') throw new Error('Unsupported or invalid world save');
+  if (!snapshot || snapshot.format !== SAVE_FORMAT || ![1, 2, 3, 4, 5, 6, 7, SAVE_VERSION].includes(snapshot.version) || !snapshot.state || typeof snapshot.state !== 'object') throw new Error('Unsupported or invalid world save');
   const socialState = snapshot.version === 1 ? upgradeV2(upgradeV1(snapshot.state)) : snapshot.version === 2 ? upgradeV2(snapshot.state) : snapshot.state;
   const husbandryState = snapshot.version < 4 ? upgradeV3(socialState) : socialState;
   const phaseFiveState = snapshot.version < 5 ? upgradeV4(husbandryState) : husbandryState;
@@ -94,6 +94,25 @@ export function loadWorld(snapshot) {
   if (snapshot.version === SAVE_VERSION && JSON.stringify(state.village) !== JSON.stringify(state.settlements?.[0])) throw new Error('World validation failed: inconsistent primary settlement');
   state.timberWorkersThisMonth ??= 0;
   state.supportConvoys ??= [];
+  state.majorEvents ??= [];
+  state.legacyLogs ??= [];
+  state.eventSummaries ??= {};
+  state.annualRecords ??= [];
+  state.decadeRecords ??= [];
+  if (snapshot.version < 8 && state.logs?.length > PERFORMANCE.history.detailedEventLimit) {
+    const recent = state.logs.filter(event => event.month >= state.month - PERFORMANCE.history.detailedEventMonths).slice(0, PERFORMANCE.history.detailedEventLimit);
+    const retained = new Set(recent);
+    for (const event of state.logs) if (!retained.has(event)) {
+      const major = ['origin', 'disaster', 'collapse', 'settlement'].includes(event.type) || ['settlement-founded', 'settlement-annexed', 'settlement-abandoned', 'expedition-start', 'defense-complete'].includes(event.action) || event.type === 'discovery' && event.outcome === 'success';
+      if (major) state.majorEvents.push(event);
+      else {
+        const year = Math.floor(event.month / 12) + 1;
+        const key = `${year}:${event.type}:${event.action || 'other'}`;
+        state.eventSummaries[key] = (state.eventSummaries[key] || 0) + 1;
+      }
+    }
+    state.logs = recent;
+  }
   for (const place of state.settlements || []) {
     place.economyHistory ??= [];
     place.development ??= { projects: [], goal: '維持生存', needs: {}, jobs: {}, farm: {} };
@@ -123,6 +142,7 @@ export function loadWorld(snapshot) {
     world[key] = key === 'extinct' ? new Set(state.extinct) : structuredClone(state[key]);
   }
   world.village = world.settlements[0];
+  world.downsampleHistory();
   validateWorld(world);
   return world;
 }

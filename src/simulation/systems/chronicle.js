@@ -1,8 +1,41 @@
-import { WORLD, SPECIES, WEATHER, CLIMATE, BUILDINGS, DAY, KNOWLEDGE } from '../../../rules/index.js';
+import { WORLD, SPECIES, WEATHER, CLIMATE, BUILDINGS, DAY, KNOWLEDGE, PERFORMANCE } from '../../../rules/index.js';
 
 export const chronicleSystem = {
   log(message, type = 'normal', detail = {}) {
     this.logs.unshift({ month: this.month, day: this.day + 1, phase: this.phase, message, type, ...detail });
+  },
+
+  compactChronicle() {
+    const rule = PERFORMANCE.history;
+    if (this.logs.length <= rule.detailedEventLimit) return;
+    const keep = [], archived = [];
+    for (const event of this.logs) (event.month >= this.month - rule.detailedEventMonths && keep.length < rule.detailedEventLimit ? keep : archived).push(event);
+    this.logs = keep;
+    for (const event of archived) {
+      const major = ['origin', 'disaster', 'collapse', 'settlement'].includes(event.type) || ['settlement-founded', 'settlement-annexed', 'settlement-abandoned', 'expedition-start', 'defense-complete'].includes(event.action) || event.type === 'discovery' && event.outcome === 'success';
+      if (major) this.majorEvents.push(event);
+      else {
+        const key = `${Math.floor(event.month / WORLD.monthsPerYear) + 1}:${event.type}:${event.action || 'other'}`;
+        this.eventSummaries[key] = (this.eventSummaries[key] || 0) + 1;
+      }
+    }
+  },
+
+  downsampleHistory() {
+    const rule = PERFORMANCE.history;
+    const flows = ['peopleBorn', 'peopleDied', 'meals', 'nutritionEaten', 'lostFood'];
+    const merge = (list, record, key) => {
+      let bucket = list.at(-1);
+      if (!bucket || bucket[key] !== record[key]) { bucket = { [key]: record[key], samples: 0 }; list.push(bucket); }
+      bucket.samples++;
+      for (const flow of flows) bucket[flow] = (bucket[flow] || 0) + (record[flow] || 0);
+      for (const value of ['people', 'food', 'houses', 'farmPlots']) { bucket[value] = record[value]; bucket[`${value}Min`] = Math.min(bucket[`${value}Min`] ?? record[value], record[value]); bucket[`${value}Max`] = Math.max(bucket[`${value}Max`] ?? record[value], record[value]); }
+    };
+    while (this.monthlyRecords.length > rule.monthlyHistoryMonths) merge(this.annualRecords, this.monthlyRecords.shift(), 'year');
+    while (this.annualRecords.length > rule.annualHistoryYears) {
+      const oldest = this.annualRecords.shift();
+      merge(this.decadeRecords, { ...oldest, decade: Math.floor((oldest.year - 1) / rule.olderHistoryBucketYears) * rule.olderHistoryBucketYears + 1 }, 'decade');
+    }
   },
 
   population(species) { return species === 'human' ? this.people.length : this.animals.filter(a => a.species === species).length; },
@@ -17,10 +50,12 @@ export const chronicleSystem = {
     this.monthlyRecords.push({ month: this.month, year: state.year, season: state.season, weather: this.weather, temperature: state.temperature, people: state.people, sheltered: state.sheltered, homeless: state.homeless, outsideNights: state.outsideNights, animals: state.animals, averageHealth: state.humanHealth, averageHunger: state.humanHunger, food: state.food, foodCapacity: state.foodCapacity, foodByType: state.foodByType, foodFreshness: state.foodFreshness, nutrition: state.nutrition, houses: state.houses, housingCapacity: state.housingCapacity, construction: state.construction, farmPlots: state.farmPlots, knowledgeHolders: state.knowledgeHolders, households: state.households, couples: state.couples, pregnancies: state.pregnancies, availableBeds: state.availableBeds, socialContacts: state.socialContacts, relocations: state.relocations, soil: state.soil, births: state.births, deaths: state.deaths, peopleBorn: this.peopleBornThisMonth, peopleDied: this.peopleDiedThisMonth, animalBirths: { ...this.animalBirthsThisMonth }, animalDeaths: { ...this.animalDeathsThisMonth }, meals: this.mealsThisMonth, nutritionEaten: Math.round(this.nutritionEatenThisMonth), lostFood: Number(this.foodWasteThisMonth.toFixed(2)) });
     Object.assign(this.monthlyRecords.at(-1), { enclosures: state.enclosures, penConstruction: state.penConstruction, captiveAnimals: state.captiveAnimals, feedUsed: state.feedUsed });
     this.monthlyRecords.at(-1).settlements = this.settlements.map(place => ({ id: place.id, name: place.name, stage: place.stage, parentId: place.parentId, people: this.residents(place).length, food: Number(place.storage.reduce((sum, batch) => sum + batch.amount, 0).toFixed(1)), fields: place.fields.length, pens: place.enclosures.length, harvestNutrition: Math.round(place.harvestNutritionThisMonth || 0), livestockNutrition: Math.round(place.livestockNutritionThisMonth || 0), eatenNutrition: Math.round(place.eatenNutritionThisMonth || 0), goal: place.development?.goal || null }));
+    this.downsampleHistory();
+    this.compactChronicle();
   },
 
   exportChronicle() {
-    return { seed: this.seed, generatedMonth: this.month, events: [...this.logs].reverse(), months: [...this.monthlyRecords] };
+    return { seed: this.seed, generatedMonth: this.month, events: [...this.legacyLogs, ...this.majorEvents, ...this.logs].sort((a, b) => a.month - b.month || a.day - b.day), eventSummaries: { ...this.eventSummaries }, months: [...this.monthlyRecords], years: [...this.annualRecords], decades: [...this.decadeRecords] };
   },
 
   summary() {

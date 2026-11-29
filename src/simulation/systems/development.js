@@ -1,4 +1,4 @@
-import { ACTIONS, CROPS, DEVELOPMENT, FOOD, SOCIAL, TERRAIN, TREE, LAND } from '../../../rules/index.js';
+import { ACTIONS, CROPS, DEVELOPMENT, FOOD, SOCIAL, TERRAIN, TREE, LAND, PRODUCTION } from '../../../rules/index.js';
 import { distance } from '../math.js';
 
 const average = (rows, key) => rows.length ? rows.reduce((sum, row) => sum + (row[key] || 0), 0) / rows.length : 0;
@@ -7,16 +7,18 @@ export const developmentSystem = {
   recordLocalEconomy() {
     for (const place of this.settlements) {
       place.economyHistory ||= [];
-      place.economyHistory.push({ month: this.month, harvest: place.harvestNutritionThisMonth || 0, livestock: place.livestockNutritionThisMonth || 0, farmLabor: place.farmLaborThisMonth || 0, husbandryLabor: place.husbandryLaborThisMonth || 0, foodIn: place.foodInThisMonth || 0, eaten: place.eatenNutritionThisMonth || 0, waste: place.foodWasteThisMonth || 0 });
-      place.economyHistory = place.economyHistory.slice(-24);
+      place.economyHistory.push({ month: this.month, gather: place.gatherNutritionThisMonth || 0, hunt: place.huntNutritionThisMonth || 0, harvest: place.harvestNutritionThisMonth || 0, livestock: place.livestockNutritionThisMonth || 0, gatherLabor: place.gatherLaborThisMonth || 0, huntLabor: place.huntLaborThisMonth || 0, farmLabor: place.farmLaborThisMonth || 0, husbandryLabor: place.husbandryLaborThisMonth || 0, farmFoodInput: place.farmFoodInputThisMonth || 0, husbandryFoodInput: place.husbandryFoodInputThisMonth || 0, foodIn: place.foodInThisMonth || 0, eaten: place.eatenNutritionThisMonth || 0, waste: place.foodWasteThisMonth || 0 });
+      place.economyHistory = place.economyHistory.slice(-PRODUCTION.historyMonths);
     }
   },
   developmentSite(place, kind) {
     const radius = kind === 'clear' ? DEVELOPMENT.clearingRadius : DEVELOPMENT.fieldSiteRadius;
+    const occupied = new Set([...place.fields, ...place.houses, ...place.construction, ...place.penConstruction, ...place.defenseProjects, ...place.development.projects].map(item => `${item.x},${item.y}`));
+    for (const pen of this.allPens()) for (const tile of pen.cells || []) occupied.add(`${tile.x},${tile.y}`);
+    const rivals = this.settlements.filter(other => other !== place);
     const candidates = this.nearbyCells(place, radius, cell => {
-      if (!['grass', 'valley', 'forest'].includes(cell.terrain) || cell.hazard || cell.barrier || cell.settlement || this.penAt(cell.x, cell.y)) return false;
-      if (cell.ownerSettlementId && cell.ownerSettlementId !== place.id || this.settlements.some(other => other !== place && distance(other, cell) < 9)) return false;
-      if (place.fields.some(field => field.x === cell.x && field.y === cell.y) || place.houses.some(house => house.x === cell.x && house.y === cell.y) || place.construction.some(site => site.x === cell.x && site.y === cell.y) || place.development.projects.some(project => project.x === cell.x && project.y === cell.y)) return false;
+      if (!['grass', 'valley', 'forest'].includes(cell.terrain) || cell.hazard || cell.barrier || cell.settlement || occupied.has(`${cell.x},${cell.y}`)) return false;
+      if (cell.ownerSettlementId && cell.ownerSettlementId !== place.id || rivals.some(other => distance(other, cell) < 9)) return false;
       return kind === 'clear' ? !!cell.tree && cell.tree.size >= TREE.minimumChopSize : kind === 'prepare' ? !cell.tree && cell.stoneDeposit > 0 : !cell.tree && cell.stoneDeposit < 5 && (cell.terrain === 'grass' || cell.terrain === 'valley');
     });
     candidates.sort((a, b) => (b.fertility * b.moisture - a.fertility * a.moisture) - (distance(b, place) - distance(a, place)) * 2);
@@ -33,6 +35,7 @@ export const developmentSystem = {
       place.development.projects = place.development.projects.filter(item => !(item.kind === 'farm' && item.progress === 0 && this.month - item.createdMonth > 12));
       const residents = this.residents(place);
       const workers = residents.filter(person => person.age >= SOCIAL.childWorkAgeMonths && person.health >= DEVELOPMENT.workerHealthMinimum);
+      const production = this.evaluateProduction(place);
       const recent = (place.economyHistory || []).slice(-DEVELOPMENT.historyMonths);
       const months = Math.max(1, recent.length);
       const eaten = average(recent, 'eaten');
@@ -56,14 +59,14 @@ export const developmentSystem = {
       const storageShortage = Math.max(0, residents.length * 5 - this.storageCapacity());
       const feedShortage = Math.max(0, this.animals.filter(animal => animal.enclosureId != null && place.enclosures.some(pen => pen.id === animal.enclosureId)).length * 0.5 - this.foodByType().grain);
       const threats = this.logs.filter(event => event.month >= this.month - 12 && ['crop-damage', 'predator-attack', 'pen-attack'].includes(event.action) && distance(event, place) < 12).length;
-      const farmNeed = farmDeficit > 0 && reserveMonths < DEVELOPMENT.reserveMonths * 2 && projectedFarms + otherIncome < demand + waste;
+      const farmNeed = farmDeficit > 0 && reserveMonths < DEVELOPMENT.reserveMonths * 2 && projectedFarms + otherIncome < demand + waste && production.candidates.find(candidate => candidate.id === 'new-farm')?.feasible;
       let bottleneck = !residents.length ? '無居民' : reserveMonths < 1 && !place.fields.length ? '缺乏農田' : reserveMonths < 1 && losses ? '農田受損' : reserveMonths < 1 && place.fields.length >= workers.length * 1.5 ? '耕作人力不足' : reserveMonths < 1 && workers.length < residents.length * 0.45 ? '勞動力不足' : reserveMonths < 1 && storageShortage ? '糧食與倉儲不足' : reserveMonths < 1 ? '糧食產出不足' : housingShortage ? '住宅不足' : '可持續發展';
       const needs = { food: Math.max(0, demand - foodIn + waste), farm: farmNeed ? farmDeficit : 0, husbandry: place.enclosures.some(pen => this.penOccupancy(pen) >= 2) && reserveMonths >= 1.5 ? 1 : 0, feed: feedShortage, housing: housingShortage, storage: storageShortage, defense: threats, land: farmNeed && !this.developmentSite(place, 'farm') ? 1 : 0, resources: Math.max(0, 25 - place.wood), exploration: reserveMonths > DEVELOPMENT.colonizationReserveMonths ? 1 : 0 };
       const localPrey = this.animals.filter(animal => ['deer', 'boar'].includes(animal.species) && animal.enclosureId == null && animal.health > 0 && distance(animal, place) <= 12).length;
-      needs.husbandry = workers.some(person => person.animalObservations >= 2) && (place.enclosures.length > 0 || reserveMonths >= 1.5 && localPrey >= 2) ? 1 : 0;
+      needs.husbandry = workers.some(person => person.animalObservations >= 2) && (place.enclosures.some(pen => this.penOccupancy(pen) > 0 || this.withSettlement(place, () => this.penRestockProspect(pen))) || production.candidates.find(candidate => candidate.id === 'new-pasture')?.feasible) ? 1 : 0;
       const goal = reserveMonths < 1 ? '恢復糧食生產' : needs.farm ? '擴張農業' : needs.housing || needs.storage ? '改善住宅與倉儲' : needs.defense ? '保護聚落' : needs.husbandry ? '發展畜牧' : '累積儲備';
       Object.assign(place.development, { month: this.month, goal, bottleneck, needs, farm: { demand: Math.round(demand), actualConsumption: Math.round(eaten), harvest: Math.round(harvest), livestock: Math.round(livestock), otherIncome: Math.round(otherIncome), waste: Math.round(waste), gap: Math.round(demand + waste - harvest - otherIncome), expectedField: Math.round(expectedField), projected: Math.round(projectedFarms), reserveMonths: Number(reserveMonths.toFixed(1)), targetFields }, workforce: { adults: workers.length, available: workers.filter(person => !person.longTask && !person.expeditionId && !person.plan && person.hunger < DEVELOPMENT.workerHungerLimit).length } });
-      place.development.production = { farmYieldPerLabor: Number(farmYieldPerLabor.toFixed(1)), livestockYieldPerLabor: Number(livestockYieldPerLabor.toFixed(1)), preferred: livestockYieldPerLabor > farmYieldPerLabor * 1.15 && place.enclosures.some(pen => this.penOccupancy(pen) >= 2) ? 'husbandry' : 'farming' };
+      place.development.production = { farmYieldPerLabor: Number(farmYieldPerLabor.toFixed(1)), livestockYieldPerLabor: Number(livestockYieldPerLabor.toFixed(1)), preferred: production.strategy };
       place.development.colony = this.colonyReadiness(place);
       place.development.needs.colony = place.development.colony.ready ? 1 : 0;
       if (place.development.colony.ready && !place.development.needs.farm && reserveMonths >= DEVELOPMENT.colonizationReserveMonths) place.development.goal = '準備殖居';
@@ -89,24 +92,38 @@ export const developmentSystem = {
       const available = workers.filter(person => !person.longTask && !person.expeditionId && !person.plan && person.hunger < DEVELOPMENT.workerHungerLimit);
       const maxBuilders = Math.max(1, Math.floor(available.length * (reserveMonths < 1 ? DEVELOPMENT.shortageWorkerShare : DEVELOPMENT.normalWorkerShare)));
       const jobs = {};
-      for (const person of available.filter(person => distance(person, place) <= DEVELOPMENT.fieldSiteRadius).sort((a, b) => b.traits.patience - a.traits.patience)) {
+      const maintenanceFarmer = available.find(person => this.knows(person, 'farming') && place.fields.some(field => field.phase === 'ripe'));
+      if (maintenanceFarmer) jobs[maintenanceFarmer.id] = 'farm';
+      const maintenanceKeeper = available.find(person => !jobs[person.id] && person.animalObservations >= 2 && place.enclosures.some(pen => this.penOccupancy(pen) > 0));
+      if (maintenanceKeeper) jobs[maintenanceKeeper.id] = 'husbandry';
+      const constructionSites = [...place.construction, ...place.penConstruction, ...place.defenseProjects];
+      if (place.penConstruction.length) {
+        const builder = available.find(person => !jobs[person.id] && place.penConstruction.some(site => distance(person, site) <= 12));
+        if (builder) jobs[builder.id] = 'build';
+      }
+      for (const person of available.filter(person => !jobs[person.id] && distance(person, place) <= DEVELOPMENT.fieldSiteRadius).sort((a, b) => b.traits.patience - a.traits.patience)) {
         if (Object.values(jobs).filter(job => job === 'project').length >= maxBuilders) break;
         if (place.development.projects.some(project => project.kind !== 'farm' || this.knows(person, 'farming'))) jobs[person.id] = 'project';
       }
-      const constructionSites = [...place.construction, ...place.penConstruction, ...place.defenseProjects];
       for (const person of available.filter(person => !jobs[person.id] && constructionSites.some(site => distance(person, site) <= 12)).sort((a, b) => b.traits.patience - a.traits.patience)) {
         if (Object.values(jobs).filter(job => job === 'project' || job === 'build').length >= maxBuilders) break;
         jobs[person.id] = 'build';
       }
       if (needs.husbandry) {
-        const keeperLimit = place.development.production.preferred === 'husbandry' ? Math.min(place.enclosures.length, Math.max(1, Math.floor(available.length * 0.25))) : 1;
-        for (const keeper of available.filter(person => !jobs[person.id] && person.animalObservations >= 2).slice(0, keeperLimit)) jobs[keeper.id] = 'husbandry';
+        const keeperLimit = production.strategy === 'husbandry' ? Math.min(Math.max(1, place.enclosures.length), Math.max(1, Math.floor(available.length * 0.25))) : 1;
+        const extraKeepers = Math.max(0, keeperLimit - Object.values(jobs).filter(role => role === 'husbandry').length);
+        for (const keeper of available.filter(person => !jobs[person.id] && person.animalObservations >= 2).slice(0, extraKeepers)) jobs[keeper.id] = 'husbandry';
+      }
+      production.experimentCredit = Math.min(2, production.experimentCredit + Math.max(0, available.length - Object.keys(jobs).length) * PRODUCTION.explorationLaborBudgetRatio);
+      if (production.reserveDays >= PRODUCTION.explorationMinFoodReserveDays && production.experimentCredit >= 1 && place.penConstruction.length < PRODUCTION.maxProductionExperiments && production.candidates.find(candidate => candidate.id === 'new-pasture')?.feasible && !place.enclosures.length) {
+        const experimenter = available.find(person => !jobs[person.id] && person.animalObservations >= 2);
+        if (experimenter) { jobs[experimenter.id] = 'husbandry'; production.experimentCredit -= 1; }
       }
       let farmersAssigned = 0;
       const farmWorkerLimit = Math.min(Math.ceil(place.fields.length / 3), Math.ceil(available.length * 0.65));
       for (const person of available) if (!jobs[person.id]) {
         const farmNeeded = place.fields.length && reserveMonths < DEVELOPMENT.reserveMonths && farmersAssigned < farmWorkerLimit && this.knows(person, 'farming');
-        jobs[person.id] = farmNeeded ? 'farm' : needs.husbandry && person.animalObservations >= 2 ? 'husbandry' : needs.food ? 'hunt' : 'resources';
+        jobs[person.id] = farmNeeded ? 'farm' : needs.husbandry && person.animalObservations >= 2 && Object.values(jobs).filter(role => role === 'husbandry').length < Math.max(1, Math.ceil(place.enclosures.length / 2)) ? 'husbandry' : needs.food ? 'hunt' : 'resources';
         if (farmNeeded) farmersAssigned++;
       }
       place.development.jobs = jobs;
@@ -151,10 +168,10 @@ export const developmentSystem = {
         } else { place.wood += project.materials.wood; place.seeds += project.materials.seeds; }
       } else if (project.kind === 'prepare') {
         const cell = this.getCell(project.x, project.y);
-        if (cell && cell.stoneDeposit < 5) { cell.landPreparation = 100; cell.development = Math.max(cell.development || 0, 20); if (cell.terrain === 'hill') cell.terrain = 'grass'; }
+        if (cell && cell.stoneDeposit < 5) { cell.landPreparation = 100; cell.development = Math.max(cell.development || 0, 20); if (cell.terrain === 'hill') { cell.terrain = 'grass'; this.markTopologyChanged(); } }
       } else if (project.kind === 'clear') {
         const cell = this.getCell(project.x, project.y);
-        if (cell && !cell.tree) { cell.landPreparation = Math.max(cell.landPreparation || 0, 65); cell.development = Math.max(cell.development || 0, 15); if (cell.terrain === 'forest') cell.terrain = 'grass'; }
+        if (cell && !cell.tree) { cell.landPreparation = Math.max(cell.landPreparation || 0, 65); cell.development = Math.max(cell.development || 0, 15); if (cell.terrain === 'forest') { cell.terrain = 'grass'; this.markTopologyChanged(); } }
       }
       this.log(`${place.name}完成${project.kind === 'farm' ? '農田開墾' : '土地清理'}，參與 ${project.participants.length} 人。`, 'normal', { action: 'development-complete', kind: project.kind, settlementId: place.id, x: project.x, y: project.y });
     }

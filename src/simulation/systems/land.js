@@ -25,22 +25,31 @@ export const landSystem = {
   },
   updateLandTenure() {
     const assets = new Map();
-    const predators = this.animals.filter(animal => animal.species === 'wolf' && animal.health > 0);
-    const exposed = new Set(), queue = [];
+    const settlementById = new Map(this.settlements.map(place => [place.id, place]));
+    const predatorCells = new Set();
+    for (const animal of this.animals) if (animal.species === 'wolf' && animal.health > 0) for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) if (Math.hypot(dx, dy) <= 2) predatorCells.add(`${animal.x + dx},${animal.y + dy}`);
     const keyOf = (x, y) => y * this.width + x;
-    const passable = cell => cell && cell.terrain !== 'water' && !cell.barrier;
-    for (const cell of this.landCells()) {
-      if (!passable(cell)) continue;
-      if ([[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => !this.getCell(cell.x + dx, cell.y + dy) || this.getCell(cell.x + dx, cell.y + dy).terrain === 'water')) {
-        exposed.add(keyOf(cell.x, cell.y)); queue.push(cell);
+    let exposed = this._exposureCache?.topology === (this._pathTopology || 0) ? this._exposureCache.exposed : null;
+    if (!exposed) {
+      exposed = new Set();
+      const queue = [];
+      const passable = cell => cell && cell.terrain !== 'water' && !cell.barrier;
+      for (const cell of this.landCells()) {
+        if (!passable(cell)) continue;
+        if ([[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => !this.getCell(cell.x + dx, cell.y + dy) || this.getCell(cell.x + dx, cell.y + dy).terrain === 'water')) {
+          exposed.add(keyOf(cell.x, cell.y)); queue.push(cell);
+        }
       }
-    }
-    for (let index = 0; index < queue.length; index++) {
-      const cell = queue[index];
-      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-        const neighbor = this.getCell(cell.x + dx, cell.y + dy), key = keyOf(cell.x + dx, cell.y + dy);
-        if (passable(neighbor) && !exposed.has(key)) { exposed.add(key); queue.push(neighbor); }
+      for (let index = 0; index < queue.length; index++) {
+        const cell = queue[index];
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const neighbor = this.getCell(cell.x + dx, cell.y + dy), key = keyOf(cell.x + dx, cell.y + dy);
+          if (passable(neighbor) && !exposed.has(key)) { exposed.add(key); queue.push(neighbor); }
+        }
       }
+      const cache = { topology: this._pathTopology || 0, exposed };
+      if (this._exposureCache) this._exposureCache = cache;
+      else Object.defineProperty(this, '_exposureCache', { value: cache, writable: true, configurable: true });
     }
     for (const place of this.settlements) {
       if (place.status === 'abandoned') continue;
@@ -62,10 +71,15 @@ export const landSystem = {
       else if (cell.landUse === 'wild' && cell.activityIntensity >= LAND.pathThreshold) cell.landUse = 'path';
       else if (!asset && ['gathering', 'logging', 'preparing'].includes(cell.landUse) && this.month - (cell.lastUsedTime ?? 0) > 18) cell.landUse = 'wild';
       else if (!asset && ['residential', 'farm', 'pasture', 'settlement'].includes(cell.landUse) && this.month - (cell.lastUsedTime ?? 0) > 18) cell.landUse = 'ruin';
-      const ranking = this.territoryAt(cell.x, cell.y);
-      const first = ranking[0], second = ranking[1];
+      const influence = this.territory[`${cell.x},${cell.y}`];
+      let first, second;
+      if (influence) for (const [id, strength] of Object.entries(influence)) {
+        const entry = { settlementId: Number(id), strength };
+        if (!first || strength > first.strength) { second = first; first = entry; }
+        else if (!second || strength > second.strength) second = entry;
+      }
       cell.contestation = first && second ? Math.min(first.strength, second.strength) / Math.max(1, first.strength) : 0;
-      const ownerStrength = this.territory[`${cell.x},${cell.y}`]?.[cell.ownerSettlementId] || 0;
+      const ownerStrength = influence?.[cell.ownerSettlementId] || 0;
       if (!asset && first && first.strength >= LAND.claimMinimum && first.strength - (second?.strength || 0) >= LAND.claimLead) {
         if (first.settlementId === cell.ownerSettlementId) { cell.claimMonths = 0; cell.claimStrength = first.strength; }
         else {
@@ -78,8 +92,9 @@ export const landSystem = {
       if (!asset && cell.ownerSettlementId != null && ownerStrength < 1 && this.month - (cell.lastUsedTime ?? 0) > 18) {
         cell.ownerSettlementId = null; cell.claimStrength = 0;
       }
-      const hostile = predators.some(animal => distance(animal, cell) <= 2);
-      const nearHome = this.settlements.some(place => place.id === cell.ownerSettlementId && distance(place, cell) <= 4);
+      const hostile = predatorCells.has(`${cell.x},${cell.y}`);
+      const ownerHome = settlementById.get(cell.ownerSettlementId);
+      const nearHome = !!ownerHome && distance(ownerHome, cell) <= 4;
       const enclosed = !exposed.has(keyOf(cell.x, cell.y)) && !cell.barrier;
       cell.security = clamp((nearHome ? 45 : 20) + (enclosed ? 45 : 0) - (hostile ? 35 : 0) - (cell.hazard ? 35 : 0), 0, 100);
       cell.protectedAreaId = enclosed && cell.ownerSettlementId != null ? cell.ownerSettlementId : null;

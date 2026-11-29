@@ -64,7 +64,7 @@ export const settlementSystem = {
       // Tree clearance is included in the paid construction work; no wood is created.
       cell.tree = null;
       cell.landPreparation = 100; cell.development = Math.max(cell.development || 0, 55); cell.landUse = 'residential'; cell.ownerSettlementId = this.village.id;
-      if (cell.terrain === 'forest' && !cell.tree) cell.terrain = 'grass';
+      if (cell.terrain === 'forest' && !cell.tree) { cell.terrain = 'grass'; this.markTopologyChanged(); }
       this.log(`${BUILDINGS[site.type].name}在 (${site.x}, ${site.y}) 完工，${site.type === 'granary' ? `增加 ${BUILDINGS[site.type].storage} 份儲存量` : `可住 ${BUILDINGS[site.type].residents} 人`}。`, 'normal');
     }
     if (completed.length) this.assignHomes();

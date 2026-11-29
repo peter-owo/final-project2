@@ -1,6 +1,8 @@
 import { World, SPECIES } from '../simulation/World.js';
-import { renderWorld, renderChart, tileFromPointer } from './render.js';
-import { WORLD, TERRAIN, EVENTS, BUILDINGS, KNOWLEDGE } from '../../rules/index.js';
+import { renderWorld, renderChart, tileFromPointer, invalidateTerrainCache } from './render.js';
+import { settlementsAt, createSettlementSnapshot } from './settlement-snapshot.js';
+import { createObserverUI, renderSnapshot } from './observer-ui.js';
+import { WORLD, TERRAIN, EVENTS, BUILDINGS, KNOWLEDGE, PERFORMANCE } from '../../rules/index.js';
 import { saveWorld, loadWorld } from '../simulation/persistence.js';
 
 const $ = id => document.getElementById(id);
@@ -8,28 +10,53 @@ let world = new World();
 world.enableVisualSteps();
 let speed = 1;
 let selected = null;
+let selectedSettlementId = null;
+let settlementSnapshot = null;
 let mapLayer = 'terrain';
 let pendingEvent = null;
 let lastFrame = performance.now();
 let accumulator = 0;
 let lastDraw = 0;
-let statsDirty = false;
-let visibleLogCount = 20;
+let lastGlobalUpdate = 0;
+let visibleLogCount = PERFORMANCE.ui.historyPageSize;
 const TICK_MS = 80;
 const eventLabels = { ...Object.fromEntries(Object.entries(EVENTS).map(([key, value]) => [key, value.name])), dinosaur: '放出恐龍' };
 const layerPicker = document.createElement('select');
 layerPicker.setAttribute('aria-label', '地圖圖層');
 layerPicker.className = 'map-layer-select';
 layerPicker.style.cssText = 'background:#17343d;color:#f0d49f;border:1px solid #45616a;border-radius:6px;padding:7px 9px;';
-for (const [value, label] of [['terrain', '地形'], ['owner', '土地所有權'], ['activity', '活動強度'], ['development', '開發程度'], ['security', '安全程度'], ['value', '土地價值'], ['contest', '地域爭議']]) {
+for (const [value, label] of [['terrain', '地形'], ['resources', '\u8cc7\u6e90'], ['landUse', '\u571f\u5730\u4f7f\u7528'], ['control', '\u5730\u57df\u63a7\u5236'], ['owner', '土地所有權'], ['activity', '活動強度'], ['development', '開發程度'], ['security', '安全程度'], ['value', '土地價值'], ['contest', '地域爭議']]) {
   const option = document.createElement('option'); option.value = value; option.textContent = label; layerPicker.append(option);
 }
 layerPicker.addEventListener('change', () => { mapLayer = layerPicker.value; refresh(); });
-document.querySelector('.time-controls').append(layerPicker);
+
 const settlementPanel = document.createElement('section');
 settlementPanel.className = 'panel';
 settlementPanel.innerHTML = '<div class="section-heading"><span class="eyebrow">SETTLEMENTS & EXPEDITIONS</span><h2>聚落與遠征</h2></div><div id="settlementList" class="world-facts"></div>';
 document.querySelector('.left-sidebar').append(settlementPanel);
+const observer = createObserverUI(layerPicker);
+function updateGlobal() {
+  observer.global.textContent = `第 ${world.year} 年 · ${world.season} · 第 ${world.day + 1} 天　│　人口 ${world.people.length}　│　聚落 ${world.settlements.length}　│　${speed ? `${speed}×` : '暫停'}`;
+  $('stageTitle').textContent = pendingEvent ? `選擇${eventLabels[pendingEvent]}的發生位置` : speed ? `${world.phase === 'night' ? '夜晚' : '白天'} · 第 ${world.day + 1} 天` : '時間已暫停';
+  if (observer.debug.open) {
+    world.profile('UI Update', () => { updateStats(); updateDetails(); });
+    observer.profile.textContent = world.performanceReport().map(row => `${row.section}: 平均 ${row.averageMs} ms / 最大 ${row.maxMs} ms（${row.samples} 次）`).join('\n') || '尚無量測資料';
+  }
+  if (observer.history.open) updateLog();
+}
+function chooseSettlement(place) {
+  selectedSettlementId = place?.id ?? null;
+  settlementSnapshot = place ? createSettlementSnapshot(world, place) : null;
+  renderSnapshot(observer, settlementSnapshot);
+  observer.chooser.hidden = true;
+}
+observer.refresh.addEventListener('click', () => chooseSettlement(world.settlements.find(place => place.id === selectedSettlementId)));
+observer.close.addEventListener('click', () => { chooseSettlement(null); drawMap(); });
+document.addEventListener('keydown', event => { if (event.key === 'Escape' && selectedSettlementId != null) { chooseSettlement(null); drawMap(); } });
+observer.debug.addEventListener('toggle', () => { if (observer.debug.open) updateGlobal(); });
+observer.history.addEventListener('toggle', () => { if (observer.history.open) updateLog(); });
+observer.profileToggle.addEventListener('change', () => world.enablePerformanceDebug(observer.profileToggle.checked));
+
 
 function updateSettlementStats() {
   const list = $('settlementList');
@@ -107,9 +134,12 @@ function updateStats() {
 
 function updateLog() {
   const log = $('eventLog');
-  $('historyCount').textContent = `${world.logs.length} 件 · ${world.monthlyRecords.length} 月`;
-  $('loadMoreLog').hidden = world.logs.length <= visibleLogCount;
-  log.replaceChildren(...world.logs.slice(0, visibleLogCount).map(entry => {
+  const totalEvents = world.logs.length + (world.majorEvents?.length || 0);
+  const visible = world.logs.slice(0, visibleLogCount);
+  if (visible.length < visibleLogCount) visible.push(...[...(world.majorEvents || [])].sort((a, b) => b.month - a.month || b.day - a.day).slice(0, visibleLogCount - visible.length));
+  $('historyCount').textContent = `${totalEvents} \u4ef6 \u00b7 ${Object.values(world.eventSummaries || {}).reduce((sum, count) => sum + count, 0)} \u4ef6\u5f59\u6574`;
+  $('loadMoreLog').hidden = totalEvents <= visibleLogCount;
+  log.replaceChildren(...visible.map(entry => {
     const item = document.createElement('li');
     item.className = `log-${entry.type}`;
     const stamp = document.createElement('span');
@@ -196,7 +226,8 @@ function updateDetails() {
   if (territory.length) add('地域影響', territory.slice(0, 2).map(entry => `${world.settlements.find(place => place.id === entry.settlementId)?.name || entry.settlementId} ${entry.strength.toFixed(1)}`).join(' / '));
 }
 
-function refresh() { updateStats(); updateLog(); updateDetails(); renderWorld($('worldCanvas'), world, selected, !!pendingEvent, mapLayer, speed); }
+function drawMap() { world.profile('Canvas Render', () => renderWorld($('worldCanvas'), world, selected, !!pendingEvent, mapLayer, speed, settlementSnapshot)); }
+function refresh() { $('coordinate').textContent = `${world.width} \u00d7 ${world.height} \u683c`; updateGlobal(); drawMap(); }
 
 const speedControls = document.querySelector('.time-controls');
 for (const rate of [24, 48]) {
@@ -208,7 +239,7 @@ document.querySelectorAll('button[data-speed]').forEach(button => button.addEven
   accumulator = 0;
   $('mapNote').textContent = speed >= 4 ? '加速時淡線標示實際經過的格子' : '點選島嶼地圖，查看當地生態';
   document.querySelectorAll('button[data-speed]').forEach(other => other.classList.toggle('active', other === button));
-  updateStats();
+  updateGlobal();
 }));
 
 document.querySelectorAll('.event-button').forEach(button => button.addEventListener('click', () => {
@@ -223,12 +254,29 @@ $('worldCanvas').addEventListener('click', event => {
   const tile = tileFromPointer($('worldCanvas'), event);
   if (!world.getCell(tile.x, tile.y)) return;
   selected = tile;
+  const placingEvent = !!pendingEvent;
   if (pendingEvent && world.isLand(tile.x, tile.y)) {
     world.trigger(pendingEvent, tile);
+    invalidateTerrainCache(world);
     pendingEvent = null;
     document.querySelectorAll('.event-button').forEach(button => button.classList.remove('active'));
     $('eventHint').textContent = '事件會影響食物、健康與繁衍。';
     $('worldCanvas').classList.remove('aiming');
+  }
+  if (!placingEvent) {
+    const places = settlementsAt(world, tile.x, tile.y);
+    if (places.length === 1) chooseSettlement(places[0]);
+    else if (places.length > 1) {
+      observer.chooser.replaceChildren();
+      observer.chooser.append(document.createTextNode('選擇聚落：'));
+      for (const place of places) {
+        const button = document.createElement('button'); button.type = 'button'; button.textContent = place.name;
+        button.style.borderColor = place.color;
+        button.addEventListener('click', () => { chooseSettlement(place); drawMap(); });
+        observer.chooser.append(button);
+      }
+      observer.chooser.hidden = false;
+    } else observer.chooser.hidden = true;
   }
   refresh();
 });
@@ -240,7 +288,7 @@ $('worldCanvas').addEventListener('pointermove', event => {
 $('worldCanvas').addEventListener('pointerleave', () => { $('coordinate').textContent = `${world.width} × ${world.height} 格`; });
 
 $('resetBtn').addEventListener('click', () => {
-  world = new World(); selected = null; pendingEvent = null; accumulator = 0; visibleLogCount = 20;
+  world = new World(); selected = null; pendingEvent = null; accumulator = 0; visibleLogCount = PERFORMANCE.ui.historyPageSize; chooseSettlement(null); world.enablePerformanceDebug(observer.profileToggle.checked);
   world.enableVisualSteps();
   document.querySelectorAll('.event-button').forEach(button => button.classList.remove('active'));
   $('eventHint').textContent = '事件會影響食物、健康與繁衍。';
@@ -269,7 +317,7 @@ $('loadFile').addEventListener('change', async event => {
   if (!file) return;
   try {
     const restored = loadWorld(JSON.parse(await file.text()));
-    world = restored; selected = null; pendingEvent = null; accumulator = 0; visibleLogCount = 20;
+    world = restored; selected = null; pendingEvent = null; accumulator = 0; visibleLogCount = PERFORMANCE.ui.historyPageSize; chooseSettlement(null); world.enablePerformanceDebug(observer.profileToggle.checked);
     world.enableVisualSteps();
     document.querySelectorAll('.event-button').forEach(button => button.classList.remove('active'));
     $('eventHint').textContent = '事件會影響食物、健康與繁衍。';
@@ -287,16 +335,22 @@ $('helpDialog').addEventListener('click', event => { if (event.target === $('hel
 function animate(now) {
   const delta = Math.min(now - lastFrame, 150);
   lastFrame = now;
-  let steps = 0;
   if (speed) {
-    accumulator = Math.min(accumulator + delta * speed, TICK_MS * speed * 3);
-    const frameStart = performance.now();
-    while (accumulator >= TICK_MS && steps < Math.max(12, speed * 2) && performance.now() - frameStart < 18) { world.stepDay(); accumulator -= TICK_MS; steps++; }
-    if (steps) statsDirty = true;
+    accumulator += delta * speed;
+    const batchStart = performance.now();
+    let steps = 0;
+    while (accumulator >= TICK_MS && steps < PERFORMANCE.simulation.maxTicksPerBatch && (steps === 0 || performance.now() - batchStart < PERFORMANCE.simulation.batchBudgetMs)) {
+      world.stepDay();
+      accumulator -= TICK_MS;
+      steps++;
+    }
   }
-  if (now - lastDraw > 80) {
-    if (statsDirty) { updateStats(); updateLog(); updateDetails(); statsDirty = false; }
-    renderWorld($('worldCanvas'), world, selected, !!pendingEvent, mapLayer, speed);
+  if (now - lastGlobalUpdate >= PERFORMANCE.ui.globalRefreshMs) {
+    updateGlobal();
+    lastGlobalUpdate = now;
+  }
+  if (now - lastDraw >= 1000 / PERFORMANCE.render.targetFPS) {
+    drawMap();
     lastDraw = now;
   }
   requestAnimationFrame(animate);

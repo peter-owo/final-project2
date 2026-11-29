@@ -78,6 +78,7 @@ export const environmentSystem = {
       if (type === 'flood') { cell.moisture = 100; cell.plants *= EVENTS.flood.plantsMultiplier; cell.berries *= EVENTS.flood.plantsMultiplier; cell.thatch *= EVENTS.flood.plantsMultiplier; cell.fertility = Math.max(0.05, cell.fertility - 0.025 * strength); cell.hazard = 'flood'; cell.hazardMonths = EVENTS.flood.hazardMonths; }
     }
     if (type === 'meteor') {
+      this.markTopologyChanged();
       for (const p of this.people) if (distance(p, spot) <= radius) { const damage = EVENTS.meteor.humanDamage * (1 - distance(p, spot) / (radius + 1)); p.health -= damage; p.injury += damage * ANIMAL.preyWoundFraction; }
       for (const a of this.animals) if (distance(a, spot) <= radius) { const damage = EVENTS.meteor.animalDamage * (1 - distance(a, spot) / (radius + 1)); a.health -= damage; a.injury += damage * ANIMAL.preyWoundFraction; }
       for (const house of this.village.houses) if (distance(house, spot) <= radius) house.health -= EVENTS.meteor.houseDamage * (1 - distance(house, spot) / (radius + 1));

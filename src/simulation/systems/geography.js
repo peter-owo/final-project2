@@ -1,4 +1,4 @@
-import { TERRAIN, CLIMATE, PLANTS, TREE } from '../../../rules/index.js';
+import { TERRAIN, CLIMATE, PLANTS, TREE, PERFORMANCE } from '../../../rules/index.js';
 import { clamp, distance } from '../math.js';
 import { perlin, fractalNoise } from '../noise.js';
 
@@ -77,6 +77,7 @@ export const geographySystem = {
   },
 
   recordVisualStep(agent, fromX, fromY) {
+    this.updateSpatialIndex(agent, fromX, fromY);
     if (!this._captureVisualSteps) return;
     if (!Object.hasOwn(this, '_visualSteps')) Object.defineProperty(this, '_visualSteps', { value: new Map(), configurable: true });
     const key = `${agent.species ? 'animal' : 'person'}:${agent.id}`;
@@ -94,21 +95,65 @@ export const geographySystem = {
     return traces;
   },
 
-  pathStep(agent, target) {
-    const key = (x, y) => y * this.width + x;
-    const visited = new Set([key(agent.x, agent.y)]);
-    const queue = [{ x: agent.x, y: agent.y, first: null }];
-    const directions = [[1, 0], [-1, 0], [0, 1], [0, -1]];
-    for (let index = 0; index < queue.length && index < 2000; index++) {
-      const current = queue[index];
-      if (current.x === target.x && current.y === target.y) return current.first;
-      for (const [dx, dy] of directions) {
-        const x = current.x + dx, y = current.y + dy, id = key(x, y);
-        if (visited.has(id) || !this.canEnter(agent, x, y)) continue;
-        visited.add(id);
-        queue.push({ x, y, first: current.first || { x, y } });
-      }
+  markTopologyChanged() {
+    if (!Object.hasOwn(this, '_pathTopology')) Object.defineProperty(this, '_pathTopology', { value: 0, writable: true, configurable: true });
+    this._pathTopology++;
+    this._pathState?.cache.clear();
+    this._pathState?.pending.clear();
+  },
+  pathStep(agent, target, deferred = false) { return this.profile('Pathfinding', () => this.computePathStep(agent, target, deferred)); },
+  computePathStep(agent, target, deferred = false) {
+    if (!target || agent.x === target.x && agent.y === target.y) return null;
+    const rule = PERFORMANCE.pathfinding;
+    if (!this._pathState) Object.defineProperty(this, '_pathState', { value: { cache: new Map(), pending: new Map(), tick: '', searches: 0, expansions: 0 }, configurable: true });
+    const state = this._pathState, now = this.absoluteDay(), tick = `${this.month}:${this.day}:${this.phase}`;
+    if (state.tick !== tick) { state.tick = tick; state.searches = 0; state.expansions = 0; for (const [key, pending] of state.pending) if (now - pending.createdDay > rule.cacheLifetimeDays) state.pending.delete(key); }
+    const mode = agent.species ? `${agent.species}:${agent.enclosureId ?? 'wild'}` : 'human';
+    const prefix = `${this._pathTopology || 0}:${mode}:${target.x},${target.y}:`;
+    const cacheKey = `${prefix}${agent.x},${agent.y}`;
+    const cached = state.cache.get(cacheKey);
+    if (cached && cached.expires >= now && (!cached.step || this.canEnter(agent, cached.step.x, cached.step.y))) { state.cache.delete(cacheKey); state.cache.set(cacheKey, cached); return cached.step; }
+    state.cache.delete(cacheKey);
+    let search = state.pending.get(cacheKey);
+    if (!search) {
+      if (deferred && state.searches >= rule.maxSearchesPerTick) return undefined;
+      const start = agent.y * this.width + agent.x;
+      search = { queue: [start], head: 0, visited: new Set([start]), parents: new Map(), expanded: 0, createdDay: now };
+      state.searches++;
+      if (deferred) { state.pending.set(cacheKey, search); while (state.pending.size > Math.min(rule.cacheLimit, 128)) state.pending.delete(state.pending.keys().next().value); }
     }
+    const directions = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+    const limit = deferred ? Math.max(0, rule.maxExpansionsPerTick - state.expansions) : this.width * this.height;
+    let used = 0, found = null;
+    while (search.head < search.queue.length && used < limit) {
+      const current = search.queue[search.head++], x = current % this.width, y = Math.floor(current / this.width);
+      if (x === target.x && y === target.y) { found = current; break; }
+      for (const [dx, dy] of directions) {
+        const nx = x + dx, ny = y + dy, id = ny * this.width + nx;
+        if (search.visited.has(id) || !this.canEnter(agent, nx, ny)) continue;
+        search.visited.add(id); search.parents.set(id, current); search.queue.push(id);
+      }
+      used++; search.expanded++;
+    }
+    state.expansions += used;
+    if (found != null) {
+      const route = [];
+      let node = found;
+      while (search.parents.has(node)) { route.push({ x: node % this.width, y: Math.floor(node / this.width) }); node = search.parents.get(node); }
+      route.reverse();
+      let from = { x: agent.x, y: agent.y };
+      for (const next of route) {
+        state.cache.set(`${prefix}${from.x},${from.y}`, { step: next, expires: now + rule.cacheLifetimeDays });
+        from = next;
+      }
+      while (state.cache.size > rule.cacheLimit) state.cache.delete(state.cache.keys().next().value);
+      state.pending.delete(cacheKey);
+      return route[0] || null;
+    }
+    if (search.head < search.queue.length) return undefined;
+    state.pending.delete(cacheKey);
+    state.cache.set(cacheKey, { step: null, expires: now + rule.unreachableCooldownDays });
+    while (state.cache.size > rule.cacheLimit) state.cache.delete(state.cache.keys().next().value);
     return null;
   },
 
@@ -126,7 +171,7 @@ export const geographySystem = {
     const bouncing = greedy && greedy.x === agent._priorX && greedy.y === agent._priorY;
     if (bouncing) agent._pathMode = 6;
     const guided = (agent._pathMode || 0) > 0 || !greedy;
-    const step = guided ? this.pathStep(agent, target) : greedy;
+    const step = guided ? this.pathStep(agent, target, true) : greedy;
     if (agent._pathMode > 0) agent._pathMode--;
     if (step) { const fromX = agent.x, fromY = agent.y; agent._priorX = fromX; agent._priorY = fromY; agent.x = step.x; agent.y = step.y; this.recordVisualStep(agent, fromX, fromY); this.onEnterCell(agent); }
   },
@@ -152,6 +197,6 @@ export const geographySystem = {
   },
 
   nearby(list, agent, radius, predicate = () => true) {
-    return list.filter(item => item.id !== agent.id && distance(item, agent) <= radius && predicate(item));
+    return this.spatialNearby(list, agent, radius, predicate);
   }
 };

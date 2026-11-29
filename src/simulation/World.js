@@ -16,6 +16,9 @@ import { defenseSystem } from './systems/defense.js';
 import { frontierSystem } from './systems/frontier.js';
 import { developmentSystem } from './systems/development.js';
 import { landSystem } from './systems/land.js';
+import { productionSystem } from './systems/production.js';
+import { spatialSystem } from './systems/spatial.js';
+import { performanceSystem } from './systems/performance.js';
 
 export const WIDTH = WORLD.width;
 export const HEIGHT = WORLD.height;
@@ -44,8 +47,13 @@ export class World {
     this.territory = {};
     this.feedUsedThisMonth = 0;
     this.logs = [];
+    this.majorEvents = [];
+    this.legacyLogs = [];
+    this.eventSummaries = {};
     this.history = [];
     this.monthlyRecords = [];
+    this.annualRecords = [];
+    this.decadeRecords = [];
     this.foodWasteThisMonth = 0;
     this.mealsThisMonth = 0;
     this.nutritionEatenThisMonth = 0;
@@ -123,6 +131,10 @@ export class World {
   get season() { return ['春', '夏', '秋', '冬'][Math.floor((this.month % WORLD.monthsPerYear) / (WORLD.monthsPerYear / 4))]; }
 
   stepDay() {
+    return this.profile('Simulation Tick', () => this.advanceTick());
+  }
+
+  advanceTick() {
     if (this.phase === 'day') { this.advanceDay(); this.advanceSocialDay(); this.advanceExpeditionsDay(); this.advanceSupportDay(); this.phase = 'night'; }
     else {
       this.advanceNight(); this.day++;
@@ -145,7 +157,7 @@ export class World {
     this.nutritionEatenThisMonth = 0;
     this.peopleBornThisMonth = 0;
     this.peopleDiedThisMonth = 0;
-    for (const place of this.settlements) { place.harvestNutritionThisMonth = 0; place.livestockNutritionThisMonth = 0; place.farmLaborThisMonth = 0; place.husbandryLaborThisMonth = 0; place.foodInThisMonth = 0; place.eatenNutritionThisMonth = 0; place.foodWasteThisMonth = 0; }
+    for (const place of this.settlements) { place.gatherNutritionThisMonth = 0; place.huntNutritionThisMonth = 0; place.harvestNutritionThisMonth = 0; place.livestockNutritionThisMonth = 0; place.gatherLaborThisMonth = 0; place.huntLaborThisMonth = 0; place.farmLaborThisMonth = 0; place.husbandryLaborThisMonth = 0; place.farmFoodInputThisMonth = 0; place.husbandryFoodInputThisMonth = 0; place.foodInThisMonth = 0; place.eatenNutritionThisMonth = 0; place.foodWasteThisMonth = 0; }
     this.animalBirthsThisMonth = Object.fromEntries(Object.keys(SPECIES).map(species => [species, 0]));
     this.animalDeathsThisMonth = Object.fromEntries(Object.keys(SPECIES).map(species => [species, 0]));
     const oldWeather = this.weather;
@@ -156,19 +168,19 @@ export class World {
     for (const place of this.settlements) this.withSettlement(place, () => { this.updateCrops(); this.updateHouses(); this.updatePens(); });
     this.updateDefenses();
     for (const place of this.settlements) this.withSettlement(place, () => this.updateStorage());
-    this.updateAnimals();
-    this.refreshDevelopmentPlans();
+    this.profile('Animal Update', () => this.updateAnimals());
+    this.profile('Settlement Planner', () => this.refreshDevelopmentPlans());
     this.farmWorkersThisMonth = 0;
     this.huntWorkersThisMonth = 0;
     this.timberWorkersThisMonth = 0;
     for (const place of this.settlements) { place.huntWorkersThisMonth = 0; place.timberWorkersThisMonth = 0; place.sownThisMonth = 0; }
-    this.updatePeople();
-    this.shareKnowledge();
+    this.profile('People Update', () => this.updatePeople());
+    this.profile('Knowledge Update', () => this.shareKnowledge());
     this.refreshTechnology();
     this.spreadDisease();
     for (const place of this.settlements) this.withSettlement(place, () => this.updateVillage());
     this.recordLocalEconomy();
-    this.updateTerritory();
+    this.profile('Territory Update', () => this.updateTerritory());
     this.planExpeditions();
     this.planSupportConvoys();
     if (this.foodWasteThisMonth >= 0.5) this.log(`${this.foodWasteThisMonth.toFixed(1)} 單位食物因腐敗或倉庫不足而損失。`, 'food');
@@ -178,16 +190,16 @@ export class World {
     }
     if (this.weather === 'storm' && this.rand() < CLIMATE.naturalFloodChanceDuringStorm) this.trigger('flood', this.randomLand(c => c.terrain === 'sand'));
     if (this.month % WORLD.historyInterval === 0) this.record();
-    this.recordMonth();
+    this.profile('Chronicle Update', () => this.recordMonth());
     this.feedUsedThisMonth = 0;
     for (const person of this.people) person.outsideNights = 0;
-    if (!this.people.length && !this.logs.some(l => l.type === 'collapse')) this.log('人類聚落消失。可以重置世界，或繼續觀察島上的生態。', 'collapse');
+    if (!this.people.length && !this.logs.some(l => l.type === 'collapse') && !this.majorEvents.some(l => l.type === 'collapse')) this.log('人類聚落消失。可以重置世界，或繼續觀察島上的生態。', 'collapse');
     return this;
   }
 }
 
 // The current model shares one state object; each system owns its methods and update phase.
-for (const system of [geographySystem, storageSystem, settlementSystem, environmentSystem, peopleSystem, ecologySystem, workSystem, knowledgeSystem, agricultureSystem, socialSystem, husbandrySystem, defenseSystem, frontierSystem, developmentSystem, landSystem, chronicleSystem]) {
+for (const system of [geographySystem, spatialSystem, performanceSystem, storageSystem, settlementSystem, environmentSystem, peopleSystem, ecologySystem, workSystem, knowledgeSystem, agricultureSystem, socialSystem, husbandrySystem, defenseSystem, frontierSystem, developmentSystem, productionSystem, landSystem, chronicleSystem]) {
   for (const [name, descriptor] of Object.entries(Object.getOwnPropertyDescriptors(system))) {
     if (Object.hasOwn(World.prototype, name)) throw new Error(`Duplicate world method: ${name}`);
     Object.defineProperty(World.prototype, name, descriptor);

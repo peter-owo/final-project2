@@ -253,15 +253,17 @@ export const peopleSystem = {
         } else person.onExpedition = false;
         continue;
       }
-      const penSite = this.village.penConstruction.find(project => project.workers < HUSBANDRY.pen.workers && distance(person, project) <= ACTIONS.buildShelter.workRadius);
+      const penSite = this.village.penConstruction.find(project => project.workers < HUSBANDRY.pen.workers && distance(person, project) <= (this.village.development?.jobs?.[person.id] === 'build' ? 12 : ACTIONS.buildShelter.workRadius));
       if (penSite && (!assignedRole || assignedRole === 'build') && person.hunger < ACTIONS.buildShelter.maximumWorkerHunger) {
         for (let step = 0; step < DAY.dayTravel && distance(person, penSite) > 1; step++) this.moveToward(person, penSite, 1);
+        person.onExpedition = distance(person, penSite) > 1;
         if (distance(person, penSite) <= 1) { penSite.progress++; penSite.workers++; (penSite.participants ||= []).includes(person.id) || penSite.participants.push(person.id); person.hunger += ACTIONS.buildShelter.hungerCost / DAY.daysPerMonth; person.task = '施工：木柵圈'; }
         continue;
       }
-      const site = this.village.construction.find(project => project.workers < BUILDINGS[project.type].workers && distance(person, project) <= ACTIONS.buildShelter.workRadius);
+      const site = this.village.construction.find(project => project.workers < BUILDINGS[project.type].workers && distance(person, project) <= (this.village.development?.jobs?.[person.id] === 'build' ? 12 : ACTIONS.buildShelter.workRadius));
       if (site && (!assignedRole || assignedRole === 'build') && person.hunger < ACTIONS.buildShelter.maximumWorkerHunger) {
         for (let step = 0; step < DAY.dayTravel && distance(person, site) > 1; step++) this.moveToward(person, site, 1);
+        person.onExpedition = distance(person, site) > 1;
         if (distance(person, site) <= 1) { site.progress++; site.workers++; (site.participants ||= []).includes(person.id) || site.participants.push(person.id); person.hunger += ACTIONS.buildShelter.hungerCost / DAY.daysPerMonth; person.task = `施工：${BUILDINGS[site.type].name}`; }
       } else if (person.workX !== undefined && !['休養', '生病', '在房子進食'].includes(person.task)) {
         const target = { x: person.workX, y: person.workY };

@@ -1,6 +1,7 @@
 // A pen has a center entrance and a 3×3 land footprint. Costs are committed before work starts.
 export const HUSBANDRY = {
   pen: { name: '木柵圈', materials: { wood: 12, thatch: 8 }, work: 20, workers: 2, capacity: 3, health: 80, wear: 0.12 },
+  expansion: { materials: { wood: 2, thatch: 1 }, work: 6 },
   siteRadius: 7,
   captureRadius: 1,
   captureChance: { deer: 0.48, boar: 0.32 },

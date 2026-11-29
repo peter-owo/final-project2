@@ -1,4 +1,4 @@
-import { ACTIONS, CROPS, LIFE, TERRAIN, WEATHER } from '../../../rules/index.js';
+import { ACTIONS, CROPS, LIFE, TERRAIN, WEATHER, FOOD } from '../../../rules/index.js';
 import { clamp, distance } from '../math.js';
 
 export const agricultureSystem = {
@@ -62,6 +62,7 @@ export const agricultureSystem = {
     if (field.phase === 'fallow') {
       if (this.village.seeds < CROPS.seedCost) return false;
       this.village.seeds -= CROPS.seedCost;
+      this.village.farmFoodInputThisMonth = (this.village.farmFoodInputThisMonth || 0) + CROPS.seedCost * FOOD.grain.nutrition;
       this.village.sownThisMonth = (this.village.sownThisMonth || 0) + 1;
       field.phase = 'growing'; field.age = 0; field.growth = 0; field.viability = 1; field.damage = 0; field.care = 0; field.ripeAge = 0;
       person.task = '播種';

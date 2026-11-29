@@ -188,10 +188,12 @@ export const socialSystem = {
     if (person.longTask?.type === 'leadAnimal') this.cancelLongTask(person, '牽引者死亡');
     for (const other of this.people) {
       if (other.partnerId === person.id) other.partnerId = null;
+      if (other.knownPeople?.includes(person.id)) other.knownPeople = other.knownPeople.filter(id => id !== person.id);
       if (other.caregiverId === person.id) other.caregiverId = this.people.find(candidate => candidate.id !== person.id && candidate.id === other.fatherId && candidate.health > 0)?.id ?? null;
       if (other.longTask?.targetId === person.id && other.longTask.type === 'meet') this.cancelLongTask(other, '相會對象已死亡');
     }
     for (const household of this.households) household.memberIds = household.memberIds.filter(id => id !== person.id);
     this.households = this.households.filter(household => household.memberIds.length > 0);
+    for (const [key, relation] of Object.entries(this.relationships)) if (relation.sourceId === person.id || relation.targetId === person.id) delete this.relationships[key];
   }
 };

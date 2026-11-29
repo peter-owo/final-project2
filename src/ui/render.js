@@ -1,12 +1,16 @@
 import { WIDTH, HEIGHT, SPECIES } from '../simulation/World.js';
+import { PERFORMANCE } from '../../rules/index.js';
 
 const TILE = 20;
+const terrainCache = new WeakMap();
+const overlayCache = new WeakMap();
 const COLORS = { water: '#204c59', sand: '#c7b78c', grass: '#698e65', forest: '#3f7359', hill: '#738475', mountain: '#8b908a', valley: '#80a46d' };
 
 function prepare(canvas, width, height) {
   const ratio = Math.min(window.devicePixelRatio || 1, 2);
-  canvas.width = Math.round(width * ratio);
-  canvas.height = Math.round(height * ratio);
+  const pixelWidth = Math.round(width * ratio), pixelHeight = Math.round(height * ratio);
+  if (canvas.width !== pixelWidth) canvas.width = pixelWidth;
+  if (canvas.height !== pixelHeight) canvas.height = pixelHeight;
   canvas.style.aspectRatio = `${width} / ${height}`;
   const ctx = canvas.getContext('2d');
   ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
@@ -14,7 +18,27 @@ function prepare(canvas, width, height) {
   return ctx;
 }
 
-export function renderWorld(canvas, world, selected = null, aim = false, layer = 'terrain', speed = 1) {
+export function invalidateTerrainCache(world) { terrainCache.delete(world); overlayCache.delete(world); }
+
+function terrainCanvas(world) {
+  const existing = terrainCache.get(world);
+  if (existing?.month === world.month && existing.topology === (world._pathTopology || 0)) return existing.canvas;
+  const canvas = existing?.canvas || document.createElement('canvas');
+  const scale = Math.min(1, 128 / world.width, 96 / world.height);
+  if (canvas.width !== Math.round(world.width * TILE * scale)) canvas.width = Math.round(world.width * TILE * scale);
+  if (canvas.height !== Math.round(world.height * TILE * scale)) canvas.height = Math.round(world.height * TILE * scale);
+  const ctx = canvas.getContext('2d', { alpha: false });
+  ctx.setTransform(scale, 0, 0, scale, 0, 0);
+  ctx.imageSmoothingEnabled = false;
+  for (const row of world.cells) for (const cell of row) {
+    ctx.fillStyle = cell.terrain === 'water' && cell.waterKind !== 'sea' ? '#326978' : COLORS[cell.terrain];
+    ctx.fillRect(cell.x * TILE, cell.y * TILE, TILE, TILE);
+  }
+  terrainCache.set(world, { month: world.month, topology: world._pathTopology || 0, canvas });
+  return canvas;
+}
+
+export function renderWorld(canvas, world, selected = null, aim = false, layer = 'terrain', speed = 1, snapshot = null) {
   const scale = Math.min(1, 128 / world.width, 96 / world.height);
   const width = world.width * TILE * scale;
   const height = world.height * TILE * scale;
@@ -22,13 +46,23 @@ export function renderWorld(canvas, world, selected = null, aim = false, layer =
   canvas.dataset.mapWidth = world.width;
   canvas.dataset.mapHeight = world.height;
   ctx.scale(scale, scale);
-  ctx.fillStyle = '#1c4654';
-  ctx.fillRect(0, 0, width, height);
-  const time = performance.now() / 1000;
+  const now = performance.now();
+  let tileLayer = overlayCache.get(world);
+  if (!tileLayer || tileLayer.month !== world.month || tileLayer.topology !== (world._pathTopology || 0) || tileLayer.layer !== layer || now - tileLayer.refreshed >= PERFORMANCE.render.overlayRefreshMs) {
+    const layerCanvas = tileLayer?.canvas || document.createElement('canvas');
+    if (layerCanvas.width !== Math.round(width)) layerCanvas.width = Math.round(width);
+    if (layerCanvas.height !== Math.round(height)) layerCanvas.height = Math.round(height);
+    tileLayer = { canvas: layerCanvas, month: world.month, topology: world._pathTopology || 0, layer, refreshed: now };
+    overlayCache.set(world, tileLayer);
+    const ctx = layerCanvas.getContext('2d');
+    ctx.setTransform(scale, 0, 0, scale, 0, 0);
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(terrainCanvas(world), 0, 0, world.width * TILE, world.height * TILE);
+    const time = now / 1000;
+    const placeById = new Map(world.settlements.map(place => [place.id, place]));
   for (const row of world.cells) for (const cell of row) {
     const x = cell.x * TILE, y = cell.y * TILE;
     if (cell.terrain === 'water') {
-      if (cell.waterKind === 'river' || cell.waterKind === 'lake') { ctx.fillStyle = '#326978'; ctx.fillRect(x, y, TILE, TILE); }
       if ((cell.x * 7 + cell.y * 13) % 9 === 0) {
         ctx.strokeStyle = `rgba(175,220,220,${0.14 + Math.sin(time * 1.8 + cell.x) * 0.055})`;
         ctx.lineWidth = 1.5;
@@ -36,20 +70,18 @@ export function renderWorld(canvas, world, selected = null, aim = false, layer =
       }
       continue;
     }
-    ctx.fillStyle = COLORS[cell.terrain];
-    ctx.fillRect(x, y, TILE + 0.5, TILE + 0.5);
     if (layer !== 'terrain') {
-      const value = layer === 'activity' ? (cell.activityIntensity || 0) : layer === 'development' ? (cell.development || 0) : layer === 'security' ? (cell.security || 0) : layer === 'value' ? (cell.landValue || 0) : layer === 'contest' ? (cell.contestation || 0) * 100 : 0;
+      const value = layer === 'resources' ? Math.min(100, (cell.berries || 0) * 5 + (cell.stoneDeposit || 0) * 2 + (cell.tree?.size || 0)) : layer === 'landUse' ? (cell.landUse && cell.landUse !== 'wild' ? 80 : 10) : layer === 'control' ? Math.min(100, Math.max(...Object.values(world.territory?.[`${cell.x},${cell.y}`] || { none: 0 }))) : layer === 'activity' ? (cell.activityIntensity || 0) : layer === 'development' ? (cell.development || 0) : layer === 'security' ? (cell.security || 0) : layer === 'value' ? (cell.landValue || 0) : layer === 'contest' ? (cell.contestation || 0) * 100 : 0;
       if (layer === 'owner') {
-        const place = world.settlements.find(item => item.id === cell.ownerSettlementId);
+        const place = placeById.get(cell.ownerSettlementId);
         ctx.fillStyle = place ? `${place.color}88` : 'rgba(25,38,39,.48)';
-      } else ctx.fillStyle = `rgba(${layer === 'security' ? '61,170,118' : layer === 'contest' ? '211,71,71' : '235,183,75'},${Math.max(0.06, value / 135)})`;
+      } else ctx.fillStyle = `rgba(${layer === 'security' || layer === 'control' ? '61,170,118' : layer === 'contest' ? '211,71,71' : layer === 'resources' ? '101,179,225' : '235,183,75'},${Math.max(0.06, value / 135)})`;
       ctx.fillRect(x, y, TILE, TILE);
     }
-    const influence = world.territory?.[`${cell.x},${cell.y}`];
+    const influence = layer !== 'terrain' && world.territory?.[`${cell.x},${cell.y}`];
     if (influence) {
       const [owner, strength] = Object.entries(influence).reduce((best, entry) => entry[1] > best[1] ? entry : best, ['', 0]);
-      const place = world.settlements.find(item => item.id === Number(owner));
+      const place = placeById.get(Number(owner));
       if (place && strength > 1) { ctx.fillStyle = place.color + '18'; ctx.fillRect(x, y, TILE, TILE); }
     }
     if (cell.fertility < 0.35) { ctx.fillStyle = `rgba(92,75,55,${(0.35 - cell.fertility) * 0.9})`; ctx.fillRect(x, y, TILE, TILE); }
@@ -87,6 +119,8 @@ export function renderWorld(canvas, world, selected = null, aim = false, layer =
       if (cell.hazard === 'fire') { ctx.fillStyle = '#ffd57d'; ctx.beginPath(); ctx.arc(x + 10, y + 10, 3, 0, Math.PI * 2); ctx.fill(); }
     }
   }
+  }
+  ctx.drawImage(tileLayer.canvas, 0, 0, world.width * TILE, world.height * TILE);
   for (const field of world.settlements.flatMap(place => place.fields)) {
     const x = field.x * TILE, y = field.y * TILE;
     ctx.fillStyle = (field.damage || 0) > 0.4 ? '#905848' : '#806944'; ctx.fillRect(x + 1, y + 1, TILE - 2, TILE - 2);
@@ -191,6 +225,12 @@ export function renderWorld(canvas, world, selected = null, aim = false, layer =
     ctx.fillStyle = person.disease ? '#7a5974' : world.settlementOf(person).color;
     ctx.fillRect(x - 2.5, y, 5, 5);
   }
+  if (snapshot?.boundary?.length) {
+    ctx.save(); ctx.strokeStyle = snapshot.color; ctx.lineWidth = 2.5; ctx.shadowColor = snapshot.color; ctx.shadowBlur = 4;
+    ctx.beginPath();
+    for (const [x1, y1, x2, y2] of snapshot.boundary) { ctx.moveTo(x1 * TILE, y1 * TILE); ctx.lineTo(x2 * TILE, y2 * TILE); }
+    ctx.stroke(); ctx.restore();
+  }
   if (selected && world.isLand(selected.x, selected.y)) {
     ctx.strokeStyle = aim ? '#efb27c' : '#f7e0a8'; ctx.lineWidth = 2;
     ctx.strokeRect(selected.x * TILE + 1, selected.y * TILE + 1, TILE - 2, TILE - 2);
@@ -198,11 +238,11 @@ export function renderWorld(canvas, world, selected = null, aim = false, layer =
   }
   if (world.weather === 'rain' || world.weather === 'storm') {
     ctx.fillStyle = world.weather === 'storm' ? 'rgba(14,30,47,.19)' : 'rgba(32,72,91,.09)';
-    ctx.fillRect(0, 0, width, height);
+    ctx.fillRect(0, 0, world.width * TILE, world.height * TILE);
   }
   if (world.phase === 'night') {
     ctx.fillStyle = 'rgba(14,26,52,.28)';
-    ctx.fillRect(0, 0, width, height);
+    ctx.fillRect(0, 0, world.width * TILE, world.height * TILE);
     for (const house of world.settlements.flatMap(place => place.houses)) if (world.people.some(person => person.homeId === house.id && person.sheltered)) {
       ctx.fillStyle = '#fbd783'; ctx.fillRect(house.x * TILE + 5, house.y * TILE + 11, 2, 3);
     }

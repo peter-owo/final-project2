@@ -1,4 +1,4 @@
-﻿import { ACTIONS, HUSBANDRY, LIFE, SOCIAL, SPECIES } from '../../../rules/index.js';
+﻿import { ACTIONS, HUSBANDRY, LIFE, PRODUCTION, SOCIAL, SPECIES } from '../../../rules/index.js';
 import { clamp, distance } from '../math.js';
 
 export const husbandrySystem = {
@@ -19,10 +19,10 @@ export const husbandrySystem = {
   },
   startPenExpansion(person, pen) {
     const cell = this.penExpansionSite(pen);
-    const wood = 2, thatch = 1;
+    const { wood, thatch } = HUSBANDRY.expansion.materials;
     if (!cell || this.village.wood < wood || this.village.thatch < thatch || this.village.penConstruction.some(site => site.expansionPenId === pen.id)) return false;
     this.village.wood -= wood; this.village.thatch -= thatch;
-    this.village.penConstruction.push({ id: ++this.id, expansionPenId: pen.id, x: cell.x, y: cell.y, progress: 0, work: 6, materials: { wood, thatch }, participants: [], workers: 0, managerId: person.id });
+    this.village.penConstruction.push({ id: ++this.id, expansionPenId: pen.id, x: cell.x, y: cell.y, progress: 0, work: HUSBANDRY.expansion.work, materials: { wood, thatch }, participants: [], workers: 0, managerId: person.id });
     person.task = '擴建圍欄';
     return true;
   },
@@ -75,7 +75,8 @@ export const husbandrySystem = {
 
   startPenConstruction(person) {
     const lastLoss = this.logs.find(event => (event.action === 'pen-destroyed' || event.action === 'pen-abandoned') && (!event.settlementId || event.settlementId === this.village.id));
-    if (lastLoss && this.month - lastLoss.month < HUSBANDRY.rebuildCooldownMonths) return false;
+    const cooldown = lastLoss?.action === 'pen-abandoned' ? PRODUCTION.husbandry.emptyPastureCooldownMonths : HUSBANDRY.rebuildCooldownMonths;
+    if (lastLoss && this.month - lastLoss.month < cooldown) return false;
     if (person.age < SOCIAL.childWorkAgeMonths || person.hunger >= ACTIONS.buildShelter.maximumWorkerHunger || this.village.enclosures.length + this.village.penConstruction.length >= Math.max(2, Math.ceil(this.residents(this.village).length / 3)) || this.storedNutrition() < this.residents(this.village).length * HUSBANDRY.penBuildFoodReserve || this.animals.filter(animal => ['deer', 'boar'].includes(animal.species) && animal.health > 0).length < HUSBANDRY.penBuildAnimalMinimum) return false;
     const site = this.findPenSite(person, true);
     if (!site || distance(person, site) > 5 || Object.entries(HUSBANDRY.pen.materials).some(([kind, amount]) => this.village[kind] < amount)) return false;
@@ -96,6 +97,8 @@ export const husbandrySystem = {
         const cell = this.getCell(site.x, site.y);
         if (pen && cell && !this.penAt(cell.x, cell.y) && !cell.barrier) {
           pen.cells.push({ x: cell.x, y: cell.y });
+          pen.lastExpansionMonth = this.month;
+          this.markTopologyChanged();
           cell.landUse = 'pasture'; cell.ownerSettlementId = this.village.id; cell.landPreparation = Math.max(cell.landPreparation || 0, 60);
           this.log(`${this.village.name}擴建了圍欄 #${pen.id}，目前容量 ${this.penCapacity(pen)}。`, 'husbandry', { action: 'pen-expanded', penId: pen.id, x: cell.x, y: cell.y });
         } else { this.village.wood += site.materials.wood; this.village.thatch += site.materials.thatch; }
@@ -183,6 +186,7 @@ export const husbandrySystem = {
     person.hunger = clamp(person.hunger + 1, 0, LIFE.maximumHunger);
     person.task = '餵養圈養動物';
     this.feedUsedThisMonth += taken;
+    this.village.husbandryFoodInputThisMonth = (this.village.husbandryFoodInputThisMonth || 0) + taken * 9;
     this.village.husbandryLaborThisMonth = (this.village.husbandryLaborThisMonth || 0) + 1;
     return true;
   },
@@ -229,7 +233,7 @@ export const husbandrySystem = {
     const pens = this.village.enclosures.filter(pen => pen.health > 0);
     const productive = pens.filter(pen => this.penOccupancy(pen) >= 2);
     const vacant = pens.filter(pen => this.penOccupancy(pen) === 0);
-    const crowded = pens.find(pen => this.penLoad(pen) >= this.penCapacity(pen) - 0.5 && this.penCells(pen).reduce((sum, cell) => sum + cell.plants, 0) >= HUSBANDRY.minimumForage && !this.village.penConstruction.some(site => site.expansionPenId === pen.id));
+    const crowded = pens.find(pen => this.penLoad(pen) + this.animals.filter(animal => animal.enclosureId === pen.id && animal.pregnant > 0).length * HUSBANDRY.birthSpace >= this.penCapacity(pen) * PRODUCTION.husbandry.expansionWarningRatio && this.month - (pen.lastExpansionMonth ?? -99) >= PRODUCTION.husbandry.expansionCooldownMonths && this.penCells(pen).reduce((sum, cell) => sum + cell.plants, 0) >= HUSBANDRY.minimumForage && !this.village.penConstruction.some(site => site.expansionPenId === pen.id));
     if (crowded && this.startPenExpansion(person, crowded)) return true;
     const expansionUseful = !pens.length || productive.some(pen => this.penLoad(pen) >= this.penCapacity(pen) - 0.5) && vacant.length < 2;
     if (!this.village.penConstruction.length && expansionUseful && pens.length < Math.max(2, Math.ceil(this.residents(this.village).length / 3)) && this.rand() < HUSBANDRY.penBuildChance && this.startPenConstruction(person)) return true;
@@ -262,7 +266,7 @@ export const husbandrySystem = {
     }
     for (const pen of pens) {
       const herd = this.animals.filter(animal => animal.enclosureId === pen.id && animal.health > 0);
-      const spare = [...herd].sort((a, b) => a.docility - b.docility).find(animal => animal.age >= SPECIES[animal.species].maturity && herd.length > 2 && (this.penLoad(pen) >= this.penCapacity(pen) || animal.age > SPECIES[animal.species].maxAge * 0.8) && !this.people.some(other => other.longTask?.type === 'carePen' && other.longTask.kind === 'slaughter' && other.longTask.animalId === animal.id) && herd.some(other => other !== animal && other.species === animal.species && other.sex === 'm' && other.age >= SPECIES[other.species].maturity && other.age < SPECIES[other.species].maxAge) && herd.some(other => other !== animal && other.species === animal.species && other.sex === 'f' && other.age >= SPECIES[other.species].maturity && other.age < SPECIES[other.species].maxAge));
+      const spare = [...herd].sort((a, b) => a.docility - b.docility).find(animal => animal.age >= SPECIES[animal.species].maturity && herd.length > 2 && (this.penLoad(pen) >= this.penCapacity(pen) || animal.age > SPECIES[animal.species].maxAge * 0.8 || this.penLoad(pen) >= this.penCapacity(pen) * 0.7 && (this.village.production?.reserveDays ?? 0) < PRODUCTION.foodReserveDays.stable) && !this.people.some(other => other.longTask?.type === 'carePen' && other.longTask.kind === 'slaughter' && other.longTask.animalId === animal.id) && herd.some(other => other !== animal && other.species === animal.species && other.sex === 'm' && other.age >= SPECIES[other.species].maturity && other.age < SPECIES[other.species].maxAge) && herd.some(other => other !== animal && other.species === animal.species && other.sex === 'f' && other.age >= SPECIES[other.species].maturity && other.age < SPECIES[other.species].maxAge));
       if (!spare || this.storageCapacity() - this.totalFood() < 1) continue;
       if (distance(person, spare) > 1) { person.longTask = { id: ++this.id, type: 'carePen', kind: 'slaughter', penId: pen.id, animalId: spare.id, x: pen.x, y: pen.y, createdDay: this.absoluteDay(), expiresDay: this.absoluteDay() + HUSBANDRY.leadTaskDays, status: 'active', progress: 0 }; person.onExpedition = true; person.task = '前往圍欄管理族群'; return true; }
       if (this.slaughterAnimal(person, spare)) return true;
@@ -337,7 +341,9 @@ export const husbandrySystem = {
       const before = { x: animal.x, y: animal.y };
       this.moveToward(animal, pen, 1);
       if (animal.x === before.x && animal.y === before.y) break;
+      const personBefore = { x: person.x, y: person.y };
       person.x = before.x; person.y = before.y;
+      this.updateSpatialIndex(person, personBefore.x, personBefore.y);
     }
     person.hunger = clamp(person.hunger + ACTIONS.walk.hungerCost, 0, LIFE.maximumHunger);
     person.task = '牽引動物';
