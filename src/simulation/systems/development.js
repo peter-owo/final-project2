@@ -7,7 +7,7 @@ export const developmentSystem = {
   recordLocalEconomy() {
     for (const place of this.settlements) {
       place.economyHistory ||= [];
-      place.economyHistory.push({ month: this.month, harvest: place.harvestNutritionThisMonth || 0, livestock: place.livestockNutritionThisMonth || 0, foodIn: place.foodInThisMonth || 0, eaten: place.eatenNutritionThisMonth || 0, waste: place.foodWasteThisMonth || 0 });
+      place.economyHistory.push({ month: this.month, harvest: place.harvestNutritionThisMonth || 0, livestock: place.livestockNutritionThisMonth || 0, farmLabor: place.farmLaborThisMonth || 0, husbandryLabor: place.husbandryLaborThisMonth || 0, foodIn: place.foodInThisMonth || 0, eaten: place.eatenNutritionThisMonth || 0, waste: place.foodWasteThisMonth || 0 });
       place.economyHistory = place.economyHistory.slice(-24);
     }
   },
@@ -38,6 +38,8 @@ export const developmentSystem = {
       const eaten = average(recent, 'eaten');
       const harvest = average(recent, 'harvest');
       const livestock = average(recent, 'livestock');
+      const farmYieldPerLabor = harvest / Math.max(1, average(recent, 'farmLabor'));
+      const livestockYieldPerLabor = livestock / Math.max(1, average(recent, 'husbandryLabor'));
       const foodIn = average(recent, 'foodIn');
       const waste = average(recent, 'waste');
       const demand = Math.max(residents.length * DEVELOPMENT.expectedNutritionPerPerson, eaten * DEVELOPMENT.futurePopulationFactor);
@@ -61,6 +63,7 @@ export const developmentSystem = {
       needs.husbandry = workers.some(person => person.animalObservations >= 2) && (place.enclosures.length > 0 || reserveMonths >= 1.5 && localPrey >= 2) ? 1 : 0;
       const goal = reserveMonths < 1 ? '恢復糧食生產' : needs.farm ? '擴張農業' : needs.housing || needs.storage ? '改善住宅與倉儲' : needs.defense ? '保護聚落' : needs.husbandry ? '發展畜牧' : '累積儲備';
       Object.assign(place.development, { month: this.month, goal, bottleneck, needs, farm: { demand: Math.round(demand), actualConsumption: Math.round(eaten), harvest: Math.round(harvest), livestock: Math.round(livestock), otherIncome: Math.round(otherIncome), waste: Math.round(waste), gap: Math.round(demand + waste - harvest - otherIncome), expectedField: Math.round(expectedField), projected: Math.round(projectedFarms), reserveMonths: Number(reserveMonths.toFixed(1)), targetFields }, workforce: { adults: workers.length, available: workers.filter(person => !person.longTask && !person.expeditionId && !person.plan && person.hunger < DEVELOPMENT.workerHungerLimit).length } });
+      place.development.production = { farmYieldPerLabor: Number(farmYieldPerLabor.toFixed(1)), livestockYieldPerLabor: Number(livestockYieldPerLabor.toFixed(1)), preferred: livestockYieldPerLabor > farmYieldPerLabor * 1.15 && place.enclosures.some(pen => this.penOccupancy(pen) >= 2) ? 'husbandry' : 'farming' };
       place.development.colony = this.colonyReadiness(place);
       place.development.needs.colony = place.development.colony.ready ? 1 : 0;
       if (place.development.colony.ready && !place.development.needs.farm && reserveMonths >= DEVELOPMENT.colonizationReserveMonths) place.development.goal = '準備殖居';
@@ -96,8 +99,8 @@ export const developmentSystem = {
         jobs[person.id] = 'build';
       }
       if (needs.husbandry) {
-        const keeper = available.find(person => !jobs[person.id] && person.animalObservations >= 2);
-        if (keeper) jobs[keeper.id] = 'husbandry';
+        const keeperLimit = place.development.production.preferred === 'husbandry' ? Math.min(place.enclosures.length, Math.max(1, Math.floor(available.length * 0.25))) : 1;
+        for (const keeper of available.filter(person => !jobs[person.id] && person.animalObservations >= 2).slice(0, keeperLimit)) jobs[keeper.id] = 'husbandry';
       }
       let farmersAssigned = 0;
       const farmWorkerLimit = Math.min(Math.ceil(place.fields.length / 3), Math.ceil(available.length * 0.65));

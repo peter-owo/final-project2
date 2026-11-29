@@ -145,7 +145,7 @@ export class World {
     this.nutritionEatenThisMonth = 0;
     this.peopleBornThisMonth = 0;
     this.peopleDiedThisMonth = 0;
-    for (const place of this.settlements) { place.harvestNutritionThisMonth = 0; place.livestockNutritionThisMonth = 0; place.foodInThisMonth = 0; place.eatenNutritionThisMonth = 0; place.foodWasteThisMonth = 0; }
+    for (const place of this.settlements) { place.harvestNutritionThisMonth = 0; place.livestockNutritionThisMonth = 0; place.farmLaborThisMonth = 0; place.husbandryLaborThisMonth = 0; place.foodInThisMonth = 0; place.eatenNutritionThisMonth = 0; place.foodWasteThisMonth = 0; }
     this.animalBirthsThisMonth = Object.fromEntries(Object.keys(SPECIES).map(species => [species, 0]));
     this.animalDeathsThisMonth = Object.fromEntries(Object.keys(SPECIES).map(species => [species, 0]));
     const oldWeather = this.weather;

@@ -147,6 +147,7 @@ export const husbandrySystem = {
     const produced = HUSBANDRY.slaughterYield[animal.species] * Math.min(1, Math.max(0.3, animal.health / LIFE.maximumHealth));
     const stored = this.storeFood('meat', produced, { animalId: animal.id, penId: pen.id });
     this.village.livestockNutritionThisMonth = (this.village.livestockNutritionThisMonth || 0) + stored * 24;
+    this.village.husbandryLaborThisMonth = (this.village.husbandryLaborThisMonth || 0) + 1;
     animal.health = 0;
     this.animals = this.animals.filter(item => item !== animal);
     this.animalDeathsThisMonth[animal.species] = (this.animalDeathsThisMonth[animal.species] || 0) + 1;
@@ -181,6 +182,7 @@ export const husbandrySystem = {
     person.hunger = clamp(person.hunger + 1, 0, LIFE.maximumHunger);
     person.task = '餵養圈養動物';
     this.feedUsedThisMonth += taken;
+    this.village.husbandryLaborThisMonth = (this.village.husbandryLaborThisMonth || 0) + 1;
     return true;
   },
 
@@ -213,6 +215,7 @@ export const husbandrySystem = {
   repairPen(person, pen) {
     if (distance(person, pen) > 1 || pen.health <= 0 || this.village.wood < HUSBANDRY.repairWood) return false;
     this.village.wood -= HUSBANDRY.repairWood;
+    this.village.husbandryLaborThisMonth = (this.village.husbandryLaborThisMonth || 0) + 1;
     pen.health = Math.min(HUSBANDRY.pen.health, pen.health + HUSBANDRY.repairHealth);
     person.hunger = clamp(person.hunger + HUSBANDRY.captureLaborHunger, 0, LIFE.maximumHunger);
     person.task = '修理木柵圈';

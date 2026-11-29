@@ -94,7 +94,11 @@ export const geographySystem = {
     if (!target || this.rand() > chance) return;
     if (agent._pathTargetX !== target.x || agent._pathTargetY !== target.y) { agent._pathTargetX = target.x; agent._pathTargetY = target.y; agent._pathMode = 0; }
     const viable = [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([dx, dy]) => this.canEnter(agent, agent.x + dx, agent.y + dy));
-    viable.sort((a, b) => distance({ x: agent.x + a[0], y: agent.y + a[1] }, target) + (TERRAIN[this.getCell(agent.x + a[0], agent.y + a[1]).terrain].moveCost || 0) - distance({ x: agent.x + b[0], y: agent.y + b[1] }, target) - (TERRAIN[this.getCell(agent.x + b[0], agent.y + b[1]).terrain].moveCost || 0));
+    const travelCost = ([dx, dy]) => {
+      const cell = this.getCell(agent.x + dx, agent.y + dy);
+      return distance(cell, target) + (TERRAIN[cell.terrain].moveCost || 0) - (cell.landUse === 'path' ? 0.2 : 0);
+    };
+    viable.sort((a, b) => travelCost(a) - travelCost(b));
     const choice = viable[0];
     const greedy = choice && distance({ x: agent.x + choice[0], y: agent.y + choice[1] }, target) < distance(agent, target) ? { x: agent.x + choice[0], y: agent.y + choice[1] } : null;
     const bouncing = greedy && greedy.x === agent._priorX && greedy.y === agent._priorY;

@@ -83,6 +83,7 @@ export const agricultureSystem = {
     }
     field.lastWorkedMonth = this.month;
     this.farmWorkersThisMonth++;
+    this.village.farmLaborThisMonth = (this.village.farmLaborThisMonth || 0) + 1;
     person.hunger = clamp(person.hunger + ACTIONS.farm.hungerCost, 0, LIFE.maximumHunger);
     return true;
   }

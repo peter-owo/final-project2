@@ -9,6 +9,16 @@ export const landSystem = {
     cell.lastUsedTime = this.month;
     if (use) cell.landUse = use;
     if (settlementId != null) {
+      if (effort >= 1 && cell.ownerSettlementId != null && cell.ownerSettlementId !== settlementId) {
+        const owner = this.settlements.find(place => place.id === cell.ownerSettlementId);
+        if (owner) {
+          for (const witness of this.residents(owner).filter(person => distance(person, cell) <= 5)) this.rememberThreat(witness, 'encroachment', cell, effort);
+          if (this.month - (owner.lastIncursionLogMonth ?? -100) >= 3) {
+            owner.lastIncursionLogMonth = this.month;
+            this.log(`${owner.name}察覺其他聚落在已占用土地上活動。`, 'settlement', { action: 'land-incursion', settlementId: owner.id, intruderSettlementId: settlementId, x, y });
+          }
+        }
+      }
       const influence = this.territory[`${x},${y}`] ||= {};
       influence[settlementId] = Math.min(100, (influence[settlementId] || 0) + effort * 0.6);
     }

@@ -71,7 +71,7 @@ export const defenseSystem = {
   startDefenseProject(person) {
     if (!this.knows(person, 'defense') || person.longTask || person.hunger > 55 || this.village.defenseProjects.length >= 2) return false;
     const cropLoss = this.observedThreat(person, 'crop-loss');
-    const attacks = this.observedThreat(person, 'attack') + this.observedThreat(person, 'predator');
+    const attacks = this.observedThreat(person, 'attack') + this.observedThreat(person, 'predator') + this.observedThreat(person, 'encroachment');
     if (cropLoss < DEFENSE.farmLossToAct && attacks < DEFENSE.attackToAct) return false;
     if ((this.village.development?.farm?.reserveMonths ?? 2) < DEVELOPMENT.defenseReserveMonths && attacks < 2) return false;
     const damagedField = this.village.fields.find(field => (field.damage || 0) > 0 && this.defenseSite('cropFence', field));
