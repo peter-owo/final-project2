@@ -4,7 +4,7 @@ import { clamp, distance } from '../math.js';
 export const settlementSystem = {
   findHouseSite() {
     const center = this.village;
-    const sites = this.nearbyCells(center, HOUSE.siteRadius, cell => (cell.terrain === 'grass' || cell.terrain === 'forest') && distance(cell, center) > 0 && !cell.barrier && !this.village.houses.some(house => house.x === cell.x && house.y === cell.y) && !this.village.construction.some(site => site.x === cell.x && site.y === cell.y) && !this.penAt(cell.x, cell.y) && !this.village.penConstruction.some(site => distance(site, cell) <= 1) && !this.village.fields.some(field => field.x === cell.x && field.y === cell.y) && !cell.hazard);
+    const sites = this.nearbyCells(center, HOUSE.siteRadius, cell => (cell.terrain === 'grass' || cell.terrain === 'forest') && distance(cell, center) > 0 && (!cell.ownerSettlementId || cell.ownerSettlementId === this.village.id) && !cell.barrier && !this.village.houses.some(house => house.x === cell.x && house.y === cell.y) && !this.village.construction.some(site => site.x === cell.x && site.y === cell.y) && !this.penAt(cell.x, cell.y) && !this.village.penConstruction.some(site => distance(site, cell) <= 1) && !this.village.fields.some(field => field.x === cell.x && field.y === cell.y) && !cell.hazard);
     sites.sort((a, b) => distance(a, center) - distance(b, center));
     const reachable = sites.slice(0, 24).filter(site => this.pathStep(center, site));
     return reachable.length ? reachable[Math.floor(this.rand() * Math.min(reachable.length, 12))] : null;

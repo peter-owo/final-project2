@@ -14,7 +14,7 @@ function prepare(canvas, width, height) {
   return ctx;
 }
 
-export function renderWorld(canvas, world, selected = null, aim = false) {
+export function renderWorld(canvas, world, selected = null, aim = false, layer = 'terrain') {
   const scale = Math.min(1, 128 / world.width, 96 / world.height);
   const width = world.width * TILE * scale;
   const height = world.height * TILE * scale;
@@ -38,6 +38,14 @@ export function renderWorld(canvas, world, selected = null, aim = false) {
     }
     ctx.fillStyle = COLORS[cell.terrain];
     ctx.fillRect(x, y, TILE + 0.5, TILE + 0.5);
+    if (layer !== 'terrain') {
+      const value = layer === 'activity' ? (cell.activityIntensity || 0) : layer === 'development' ? (cell.development || 0) : layer === 'security' ? (cell.security || 0) : layer === 'value' ? (cell.landValue || 0) : layer === 'contest' ? (cell.contestation || 0) * 100 : 0;
+      if (layer === 'owner') {
+        const place = world.settlements.find(item => item.id === cell.ownerSettlementId);
+        ctx.fillStyle = place ? `${place.color}88` : 'rgba(25,38,39,.48)';
+      } else ctx.fillStyle = `rgba(${layer === 'security' ? '61,170,118' : layer === 'contest' ? '211,71,71' : '235,183,75'},${Math.max(0.06, value / 135)})`;
+      ctx.fillRect(x, y, TILE, TILE);
+    }
     const influence = world.territory?.[`${cell.x},${cell.y}`];
     if (influence) {
       const [owner, strength] = Object.entries(influence).reduce((best, entry) => entry[1] > best[1] ? entry : best, ['', 0]);

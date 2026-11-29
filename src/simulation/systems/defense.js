@@ -46,19 +46,24 @@ export const defenseSystem = {
     }
   },
   onEnterCell(agent) {
-    if (!agent.species) return;
+    if (!agent.species) { this.recordLandActivity(agent.x, agent.y, agent.settlementId, 0.12); return; }
     this.damageFieldByAnimal(agent);
     this.predatorEncounter(agent);
   },
   barrierAt(x, y) { return this.getCell(x, y)?.barrier || null; },
   defenseSite(kind, center) {
-    const offsets = kind === 'cropFence' || kind === 'houseBarrier' ? [[1, 0], [0, 1], [-1, 0], [0, -1]] :
-      [...Array.from({ length: 9 }, (_, i) => [i - 4, -4]), ...Array.from({ length: 8 }, (_, i) => [4, i - 3]), ...Array.from({ length: 8 }, (_, i) => [3 - i, 4]), ...Array.from({ length: 7 }, (_, i) => [-4, 3 - i])];
+    const core = [...this.village.houses, ...this.village.fields, ...this.village.enclosures, this.village].filter(item => distance(item, this.village) <= 7);
+    const west = Math.min(...core.map(item => item.x)) - 1, east = Math.max(...core.map(item => item.x)) + 1;
+    const north = Math.min(...core.map(item => item.y)) - 1, south = Math.max(...core.map(item => item.y)) + 1;
+    const ring = [];
+    for (let x = west; x <= east; x++) { ring.push([x - center.x, north - center.y]); ring.push([x - center.x, south - center.y]); }
+    for (let y = north + 1; y < south; y++) { ring.push([west - center.x, y - center.y]); ring.push([east - center.x, y - center.y]); }
+    const offsets = kind === 'cropFence' || kind === 'houseBarrier' ? [[1, 0], [0, 1], [-1, 0], [0, -1]] : ring;
     for (const offset of offsets) {
       const x = center.x + offset[0];
       const y = center.y + offset[1];
       const cell = this.getCell(x, y);
-      if (!cell || cell.terrain === 'water' || cell.barrier || cell.tree || cell.settlement || this.village.defenseProjects.some(site => site.x === x && site.y === y) || this.village.houses.some(house => house.x === x && house.y === y) || this.village.fields.some(field => field.x === x && field.y === y)) continue;
+      if (!cell || cell.terrain === 'water' || cell.ownerSettlementId && cell.ownerSettlementId !== this.village.id || cell.barrier || cell.tree || cell.settlement || this.village.defenseProjects.some(site => site.x === x && site.y === y) || this.village.houses.some(house => house.x === x && house.y === y) || this.village.fields.some(field => field.x === x && field.y === y)) continue;
       return cell;
     }
     return null;

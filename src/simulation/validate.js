@@ -53,8 +53,8 @@ export function validateWorld(world) {
       if (pen.emptySinceMonth != null && (!Number.isInteger(pen.emptySinceMonth) || pen.emptySinceMonth > world.month || pen.emptySinceMonth < pen.builtMonth)) errors.push(`invalid empty period for enclosure ${pen.id}`);
       ids.add(pen.id);
       const footprint = world.penCells(pen);
-      if (!footprint.length || footprint.length !== new Set(footprint.map(cell => `${cell.x},${cell.y}`)).size || footprint.some(cell => cell.terrain === 'water' || Math.abs(cell.x - pen.x) > 1 || Math.abs(cell.y - pen.y) > 1)) errors.push(`invalid enclosure footprint ${pen.id}`);
-      if (world.penLoad(pen) > HUSBANDRY.pen.capacity + 2) errors.push(`excessive overcrowding in enclosure ${pen.id}`);
+      if (!footprint.length || footprint.length !== new Set(footprint.map(cell => `${cell.x},${cell.y}`)).size || footprint.some(cell => cell.terrain === 'water')) errors.push(`invalid enclosure footprint ${pen.id}`);
+      if (world.penLoad(pen) > world.penCapacity(pen) + 2) errors.push(`excessive overcrowding in enclosure ${pen.id}`);
     }
     for (const animal of world.animals) {
       if (!nonnegative(animal.stress) || animal.stress > 100 || !Number.isInteger(animal.lastFedMonth)) errors.push(`invalid husbandry state for ${animal.id}`);

@@ -321,7 +321,7 @@ test('version 4 pen saves migrate without inventing an earlier empty period', ()
   delete snapshot.state.village.enclosures[0].emptySinceMonth;
   const restored = loadWorld(snapshot);
   assert.equal(restored.village.enclosures[0].emptySinceMonth, restored.month);
-  assert.equal(saveWorld(restored).version, 6);
+  assert.equal(saveWorld(restored).version, 7);
   assert.equal(restored.village.enclosures[0].id, pen.id);
 });
 
@@ -406,7 +406,7 @@ test('a version 3 world upgrades animals without inventing a captive history', (
   const restored = loadWorld(snapshot);
   assert.ok(restored.animals.every(animal => animal.enclosureId == null && animal.motherId == null));
   assert.equal(restored.village.enclosures.length, 0);
-  assert.equal(saveWorld(restored).version, 6);
+  assert.equal(saveWorld(restored).version, 7);
 });
 
 test('unmodified seeded simulation can build a pen, capture, and enclose an animal', () => {

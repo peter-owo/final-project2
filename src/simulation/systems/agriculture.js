@@ -37,13 +37,14 @@ export const agricultureSystem = {
   openFarmPlot(person) {
     if (!this.knows(person, 'farming') || person.hunger >= ACTIONS.openFarmPlot.maximumWorkerHunger || distance(person, this.village) > ACTIONS.openFarmPlot.workRadius) return false;
     if (this.village.wood < CROPS.plotWoodCost || this.village.seeds < CROPS.plotSeedCost) return false;
-    const sites = this.nearbyCells(this.village, CROPS.plotRadius, cell => (cell.terrain === 'grass' || cell.terrain === 'valley') && !cell.hazard && !cell.barrier && !cell.tree && !cell.settlement && !this.village.fields.some(field => field.x === cell.x && field.y === cell.y) && !this.penAt(cell.x, cell.y) && !this.village.penConstruction.some(site => distance(site, cell) <= 1) && !this.village.houses.some(house => house.x === cell.x && house.y === cell.y) && !this.village.construction.some(site => site.x === cell.x && site.y === cell.y));
+    const sites = this.nearbyCells(this.village, CROPS.plotRadius, cell => (cell.terrain === 'grass' || cell.terrain === 'valley') && (!cell.ownerSettlementId || cell.ownerSettlementId === this.village.id) && !cell.hazard && !cell.barrier && !cell.tree && !cell.settlement && !this.village.fields.some(field => field.x === cell.x && field.y === cell.y) && !this.penAt(cell.x, cell.y) && !this.village.penConstruction.some(site => distance(site, cell) <= 1) && !this.village.houses.some(house => house.x === cell.x && house.y === cell.y) && !this.village.construction.some(site => site.x === cell.x && site.y === cell.y));
     sites.sort((a, b) => b.fertility * b.moisture - a.fertility * a.moisture);
     const cell = sites.find(site => this.pathStep(this.village, site));
     if (!cell) return false;
     this.village.wood -= CROPS.plotWoodCost;
     this.village.seeds -= CROPS.plotSeedCost;
     this.village.fields.push({ id: ++this.id, x: cell.x, y: cell.y, phase: 'growing', age: 0, growth: 0, viability: 1, damage: 0, lastDamageMonth: null, care: 0, soil: Math.round(cell.fertility * 100), managerId: person.id });
+    cell.landPreparation = 100; cell.development = Math.max(cell.development || 0, 60); cell.landUse = 'farm'; cell.ownerSettlementId = this.village.id;
     this.village.farmPlots = this.village.fields.length;
     person.hunger = clamp(person.hunger + ACTIONS.openFarmPlot.hungerCost, 0, LIFE.maximumHunger);
     person.task = '開田與播種';
@@ -57,6 +58,7 @@ export const agricultureSystem = {
     const candidates = this.village.fields.filter(field => field.lastWorkedMonth !== this.month && (field.phase !== 'fallow' || (this.village.sownThisMonth || 0) < sowLimit)).sort((a, b) => (a.phase === 'ripe' ? -2 : a.phase === 'fallow' ? -1 : 0) - (b.phase === 'ripe' ? -2 : b.phase === 'fallow' ? -1 : 0));
     const field = candidates[0];
     if (!field) return false;
+    this.recordLandActivity(field.x, field.y, person.settlementId, 3, 'farm');
     if (field.phase === 'fallow') {
       if (this.village.seeds < CROPS.seedCost) return false;
       this.village.seeds -= CROPS.seedCost;

@@ -7,6 +7,7 @@ const $ = id => document.getElementById(id);
 let world = new World();
 let speed = 1;
 let selected = null;
+let mapLayer = 'terrain';
 let pendingEvent = null;
 let lastFrame = performance.now();
 let accumulator = 0;
@@ -14,6 +15,14 @@ let lastDraw = 0;
 let visibleLogCount = 20;
 const TICK_MS = 80;
 const eventLabels = { ...Object.fromEntries(Object.entries(EVENTS).map(([key, value]) => [key, value.name])), dinosaur: '放出恐龍' };
+const layerPicker = document.createElement('select');
+layerPicker.setAttribute('aria-label', '地圖圖層');
+layerPicker.className = 'speed-button';
+for (const [value, label] of [['terrain', '地形'], ['owner', '土地所有權'], ['activity', '活動強度'], ['development', '開發程度'], ['security', '安全程度'], ['value', '土地價值'], ['contest', '地域爭議']]) {
+  const option = document.createElement('option'); option.value = value; option.textContent = label; layerPicker.append(option);
+}
+layerPicker.addEventListener('change', () => { mapLayer = layerPicker.value; refresh(); });
+document.querySelector('.time-controls').append(layerPicker);
 const settlementPanel = document.createElement('section');
 settlementPanel.className = 'panel';
 settlementPanel.innerHTML = '<div class="section-heading"><span class="eyebrow">SETTLEMENTS & EXPEDITIONS</span><h2>聚落與遠征</h2></div><div id="settlementList" class="world-facts"></div>';
@@ -31,12 +40,12 @@ function updateSettlementStats() {
     const food = place.storage.reduce((sum, batch) => sum + batch.amount, 0);
     const plan = place.development || {};
     const parent = world.settlements.find(other => other.id === place.parentId);
-    value.textContent = `${world.residents(place).length} 人 · ${place.stage || '獨立'}${parent ? `（${parent.name}）` : ''} · 食物 ${food.toFixed(1)} · 農田 ${place.fields.length} · 畜欄 ${place.enclosures.length}`;
+    value.textContent = `${world.residents(place).length} 人 · ${place.stage || '獨立'}${parent ? `（${parent.name}）` : ''} · 食物 ${food.toFixed(1)} · 農田 ${place.fields.length} · 畜欄 ${place.enclosures.length} · 土地壓力 ${place.pressureMonths || 0} 月`;
     row.append(label, value); list.append(row);
     if (plan.month != null) {
       const note = document.createElement('div');
       note.className = 'settlement-plan-note';
-      const active = [...(plan.projects || []).map(project => ({ ...project, label: project.kind === 'farm' ? '開田' : '清地' })), ...place.construction.map(project => ({ ...project, label: BUILDINGS[project.type].name })), ...place.penConstruction.map(project => ({ ...project, label: '畜欄' })), ...place.defenseProjects.map(project => ({ ...project, label: '防禦' }))];
+      const active = [...(plan.projects || []).map(project => ({ ...project, label: project.kind === 'farm' ? '開田' : project.kind === 'prepare' ? '整地' : '清地' })), ...place.construction.map(project => ({ ...project, label: BUILDINGS[project.type].name })), ...place.penConstruction.map(project => ({ ...project, label: project.expansionPenId ? '畜欄擴建' : '畜欄' })), ...place.defenseProjects.map(project => ({ ...project, label: '防禦' }))];
       const projects = active.map(project => `${project.label} ${project.progress}/${project.work}（${project.participants?.length || 0} 人）`).join('、') || '無';
       const roles = plan.workforce?.roles || {};
       note.textContent = `${plan.goal}｜瓶頸：${plan.bottleneck}｜儲糧約 ${plan.farm?.reserveMonths ?? 0} 月｜每月需求 ${plan.farm?.demand ?? 0}、農產 ${plan.farm?.harvest ?? 0}、畜產 ${plan.farm?.livestock ?? 0}、缺口 ${plan.farm?.gap ?? 0}｜可用人力 ${plan.workforce?.available ?? 0}（耕作 ${roles.farm || 0}、施工 ${(roles.project || 0) + (roles.build || 0)}、狩獵 ${roles.hunt || 0}）｜擴田 ${plan.needs?.farm ?? 0}、畜牧 ${plan.needs?.husbandry ?? 0}、防禦 ${plan.needs?.defense ?? 0}｜工程 ${projects}｜殖居：${plan.colony?.ready ? '可準備' : plan.colony?.blockers?.[0] || '未評估'}`;
@@ -125,6 +134,11 @@ function updateDetails() {
   add('植被', `${Math.round(cell.plants)} / ${Math.round(cell.fertility * 100)}`);
   add('野果 / 茅草 / 石材', `${cell.berries.toFixed(1)} / ${cell.thatch.toFixed(1)} / ${cell.stoneDeposit}`);
   add('水分', `${Math.round(cell.moisture)}%`);
+  add('原始地形 / 土地用途', `${TERRAIN[cell.naturalTerrain || cell.terrain]?.name || cell.naturalTerrain} / ${cell.landUse || 'wild'}`);
+  add('整備 / 開發 / 活動', `${Math.round(cell.landPreparation || 0)} / ${Math.round(cell.development || 0)} / ${Math.round(cell.activityIntensity || 0)}`);
+  add('安全 / 價值', `${Math.round(cell.security || 0)} / ${Math.round(cell.landValue || 0)}`);
+  add('土地所有者', world.settlements.find(place => place.id === cell.ownerSettlementId)?.name || '未劃定');
+  add('主張 / 爭議', `${Math.round(cell.claimStrength || 0)} / ${Math.round((cell.contestation || 0) * 100)}%`);
   const field = world.settlements.flatMap(place => place.fields).find(item => item.x === cell.x && item.y === cell.y);
   if (field) add('農田', `${field.phase} · 存活 ${Math.round(field.viability * 100)}% · 動物損害 ${(field.damage || 0).toFixed(2)}`);
   if (cell.barrier) add('防禦工事', `${cell.barrier.kind} · 耐久 ${Math.round(cell.barrier.health)}`);
@@ -160,13 +174,13 @@ function updateDetails() {
     const herd = world.withSettlement(owner, () => world.herdSummary(pen));
     const status = { damaged: '待修理', empty: '空置', 'feed-shortage': '飼料不足', overcrowded: '擁擠', breeding: '繁殖中', understocked: '待配對' }[herd.status];
     const goal = { 'secure-feed': '補足飼料', restock: '尋找動物', 'find-mate': '尋找配偶', 'reduce-herd': '降低密度', maintain: '維持族群' }[herd.managementGoal];
-    add('木柵圈', `#${pen.id} · 耐久 ${Math.round(pen.health)} · ${world.penOccupancy(pen)}/3 隻 · ${status}`);
+    add('木柵圈', `#${pen.id} · 耐久 ${Math.round(pen.health)} · ${world.penOccupancy(pen)}/${world.penCapacity(pen)} 隻 · ${status}`);
     add('族群', `雌 ${herd.femaleCount} · 雄 ${herd.maleCount} · 幼獸 ${herd.juvenileCount} · 懷孕 ${herd.pregnantCount}`);
     add('食物與管理', `牧草 ${Math.round(herd.forage)} · 穀物 ${herd.feedReserve.toFixed(1)} · ${goal}`);
     add('溫馴性與世代', `${Math.round(herd.averageDocility * 100)}% · 第 ${herd.highestGeneration} 代`);
   }
   const penSite = world.settlements.flatMap(place => place.penConstruction).find(site => site.x === cell.x && site.y === cell.y);
-  if (penSite) add('木柵圈施工', `${penSite.progress}/20 工日`);
+  if (penSite) add('木柵圈施工', `${penSite.progress}/${penSite.work} 工日`);
   const construction = world.settlements.flatMap(place => place.construction).find(site => site.x === cell.x && site.y === cell.y);
   if (construction) add('施工', `${BUILDINGS[construction.type].name} · ${construction.progress}/${BUILDINGS[construction.type].work} 工日`);
   const localAnimals = world.animals.filter(animal => animal.x === cell.x && animal.y === cell.y);
@@ -179,7 +193,7 @@ function updateDetails() {
   if (territory.length) add('地域影響', territory.slice(0, 2).map(entry => `${world.settlements.find(place => place.id === entry.settlementId)?.name || entry.settlementId} ${entry.strength.toFixed(1)}`).join(' / '));
 }
 
-function refresh() { updateStats(); updateLog(); updateDetails(); renderWorld($('worldCanvas'), world, selected, !!pendingEvent); }
+function refresh() { updateStats(); updateLog(); updateDetails(); renderWorld($('worldCanvas'), world, selected, !!pendingEvent, mapLayer); }
 
 const speedControls = document.querySelector('.time-controls');
 for (const rate of [24, 48]) {
@@ -274,7 +288,7 @@ function animate(now) {
     while (accumulator >= TICK_MS && steps < Math.max(12, speed * 2) && performance.now() - frameStart < 18) { world.stepDay(); accumulator -= TICK_MS; steps++; }
     if (steps) { updateStats(); updateLog(); updateDetails(); }
   }
-  if (now - lastDraw > 80) { renderWorld($('worldCanvas'), world, selected, !!pendingEvent); lastDraw = now; }
+  if (now - lastDraw > 80) { renderWorld($('worldCanvas'), world, selected, !!pendingEvent, mapLayer); lastDraw = now; }
   requestAnimationFrame(animate);
 }
 

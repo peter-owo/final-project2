@@ -3,7 +3,7 @@ import { validateWorld } from './validate.js';
 import { KNOWLEDGE } from '../../rules/index.js';
 
 export const SAVE_FORMAT = 'island-chronicle-world';
-export const SAVE_VERSION = 6;
+export const SAVE_VERSION = 7;
 
 function upgradeV1(oldState) {
   const state = structuredClone(oldState);
@@ -86,7 +86,7 @@ export function saveWorld(world) {
 }
 
 export function loadWorld(snapshot) {
-  if (!snapshot || snapshot.format !== SAVE_FORMAT || ![1, 2, 3, 4, 5, SAVE_VERSION].includes(snapshot.version) || !snapshot.state || typeof snapshot.state !== 'object') throw new Error('Unsupported or invalid world save');
+  if (!snapshot || snapshot.format !== SAVE_FORMAT || ![1, 2, 3, 4, 5, 6, SAVE_VERSION].includes(snapshot.version) || !snapshot.state || typeof snapshot.state !== 'object') throw new Error('Unsupported or invalid world save');
   const socialState = snapshot.version === 1 ? upgradeV2(upgradeV1(snapshot.state)) : snapshot.version === 2 ? upgradeV2(snapshot.state) : snapshot.state;
   const husbandryState = snapshot.version < 4 ? upgradeV3(socialState) : socialState;
   const phaseFiveState = snapshot.version < 5 ? upgradeV4(husbandryState) : husbandryState;
@@ -101,6 +101,21 @@ export function loadWorld(snapshot) {
     place.stage ??= place.parentId ? 'dependent' : 'independent';
   }
   for (const person of state.people || []) person.supportId ??= null;
+  for (const cell of state.cells.flat()) {
+    cell.naturalTerrain ??= cell.terrain;
+    cell.landPreparation ??= 0;
+    cell.development ??= 0;
+    cell.activityIntensity ??= 0;
+    cell.security ??= 0;
+    cell.landValue ??= 0;
+    cell.landUse ??= 'wild';
+    cell.ownerSettlementId ??= null;
+    cell.claimStrength ??= 0;
+    cell.contestation ??= 0;
+    cell.claimMonths ??= 0;
+    cell.lastUsedTime ??= null;
+    cell.protectedAreaId ??= null;
+  }
   state.village = structuredClone(state.settlements[0]);
   const world = new World(state.seed, { width: state.width, height: state.height });
   for (const key of Object.keys(world)) {

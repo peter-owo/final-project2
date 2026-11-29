@@ -28,7 +28,7 @@ export const geographySystem = {
     const fertility = clamp(TERRAIN[terrain].fertility * (0.72 + moistureNoise * 0.5), 0, 1);
     const hasTree = terrain === 'forest' ? this.rand() < TREE.initialChanceInForest : (terrain === 'grass' || terrain === 'valley') && this.rand() < TREE.initialChanceInGrass;
     const plants = terrain === 'water' ? 0 : Math.round((PLANTS.initialMin + this.rand() * PLANTS.initialRandom) * fertility);
-    return { x, y, terrain, waterKind, fertility, plants, berries: terrain === 'water' ? 0 : Math.round(plants * (terrain === 'forest' ? 0.12 : 0.07)), thatch: terrain === 'water' ? 0 : Math.round(plants * (terrain === 'grass' || terrain === 'valley' ? 0.45 : 0.12)), stoneDeposit: terrain === 'hill' || terrain === 'mountain' ? 12 + Math.floor(this.rand() * 20) : 0, moisture: terrain === 'water' ? 100 : clamp(CLIMATE.initialMoistureMin + moistureNoise * CLIMATE.initialMoistureRandom, 0, 100), tree: hasTree ? this.createTree(TREE.initialAgeMin + Math.floor(this.rand() * TREE.initialAgeRandom)) : null, barrier: null, hazard: null, hazardMonths: 0, settlement: 0 };
+    return { x, y, terrain, naturalTerrain: terrain, landPreparation: 0, development: 0, activityIntensity: 0, security: 0, landValue: 0, landUse: 'wild', ownerSettlementId: null, claimStrength: 0, contestation: 0, claimMonths: 0, lastUsedTime: null, protectedAreaId: null, waterKind, fertility, plants, berries: terrain === 'water' ? 0 : Math.round(plants * (terrain === 'forest' ? 0.12 : 0.07)), thatch: terrain === 'water' ? 0 : Math.round(plants * (terrain === 'grass' || terrain === 'valley' ? 0.45 : 0.12)), stoneDeposit: terrain === 'hill' || terrain === 'mountain' ? 12 + Math.floor(this.rand() * 20) : 0, moisture: terrain === 'water' ? 100 : clamp(CLIMATE.initialMoistureMin + moistureNoise * CLIMATE.initialMoistureRandom, 0, 100), tree: hasTree ? this.createTree(TREE.initialAgeMin + Math.floor(this.rand() * TREE.initialAgeRandom)) : null, barrier: null, hazard: null, hazardMonths: 0, settlement: 0 };
   },
 
   createTree(age = 0) {
@@ -65,6 +65,10 @@ export const geographySystem = {
   canEnter(agent, x, y) {
     const cell = this.getCell(x, y);
     if (!cell || cell.terrain === 'water') return false;
+    if (agent.species && agent.enclosureId != null) {
+      const pen = this.enclosureOf(agent);
+      if (pen && !this.penCells(pen).some(tile => tile.x === x && tile.y === y)) return false;
+    }
     return !cell.barrier || cell.barrier.kind === 'gate' && !agent.species;
   },
 

@@ -26,6 +26,7 @@ export const workSystem = {
     this.packCargo(person, 'wood', Math.floor(ACTIONS.chopTree.woodPerAction + cell.tree.size * TREE.woodPerSize));
     if (this.rand() < ACTIONS.chopTree.seedChance) this.village.seeds++;
     if (cell.tree.health <= 0) cell.tree = null;
+    this.recordLandActivity(cell.x, cell.y, person.settlementId, 2, 'logging');
     person.task = '砍樹';
     return true;
   },
@@ -45,6 +46,7 @@ export const workSystem = {
     const thatch = Math.min(cell.thatch, ACTIONS.forage.thatchTake, 12 - this.cargoAmount(person) - gathered);
     cell.berries -= gathered;
     cell.thatch -= thatch;
+    this.recordLandActivity(cell.x, cell.y, person.settlementId, 1, 'gathering');
     this.packCargo(person, 'thatch', thatch);
     person.hunger = clamp(person.hunger + ACTIONS.forage.hungerCost, 0, LIFE.maximumHunger);
     this.packCargo(person, 'berries', gathered);

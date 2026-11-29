@@ -1,4 +1,4 @@
-import { ACTIONS, CROPS, DEVELOPMENT, FOOD, SOCIAL, TERRAIN, TREE } from '../../../rules/index.js';
+import { ACTIONS, CROPS, DEVELOPMENT, FOOD, SOCIAL, TERRAIN, TREE, LAND } from '../../../rules/index.js';
 import { distance } from '../math.js';
 
 const average = (rows, key) => rows.length ? rows.reduce((sum, row) => sum + (row[key] || 0), 0) / rows.length : 0;
@@ -15,9 +15,9 @@ export const developmentSystem = {
     const radius = kind === 'clear' ? DEVELOPMENT.clearingRadius : DEVELOPMENT.fieldSiteRadius;
     const candidates = this.nearbyCells(place, radius, cell => {
       if (!['grass', 'valley', 'forest'].includes(cell.terrain) || cell.hazard || cell.barrier || cell.settlement || this.penAt(cell.x, cell.y)) return false;
-      if (this.settlements.some(other => other !== place && distance(other, cell) < 9)) return false;
+      if (cell.ownerSettlementId && cell.ownerSettlementId !== place.id || this.settlements.some(other => other !== place && distance(other, cell) < 9)) return false;
       if (place.fields.some(field => field.x === cell.x && field.y === cell.y) || place.houses.some(house => house.x === cell.x && house.y === cell.y) || place.construction.some(site => site.x === cell.x && site.y === cell.y) || place.development.projects.some(project => project.x === cell.x && project.y === cell.y)) return false;
-      return kind === 'clear' ? !!cell.tree && cell.tree.size >= TREE.minimumChopSize && (cell.terrain === 'grass' || cell.terrain === 'valley') : !cell.tree && (cell.terrain === 'grass' || cell.terrain === 'valley');
+      return kind === 'clear' ? !!cell.tree && cell.tree.size >= TREE.minimumChopSize : kind === 'prepare' ? !cell.tree && cell.stoneDeposit > 0 : !cell.tree && cell.stoneDeposit < 5 && (cell.terrain === 'grass' || cell.terrain === 'valley');
     });
     candidates.sort((a, b) => (b.fertility * b.moisture - a.fertility * a.moisture) - (distance(b, place) - distance(a, place)) * 2);
     return candidates.find(cell => this.pathStep(place, cell)) || null;
@@ -76,6 +76,13 @@ export const developmentSystem = {
         const cell = this.developmentSite(place, 'clear');
         if (cell) place.development.projects.push({ id: ++this.id, kind: 'clear', x: cell.x, y: cell.y, work: DEVELOPMENT.clearingWorkDays, progress: 0, materials: {}, participants: [], createdMonth: this.month, expectedBenefit: Math.round(cell.fertility * 100), status: 'active' });
       }
+      if (needs.land && !place.development.projects.some(project => project.kind === 'prepare')) {
+        const cell = this.developmentSite(place, 'prepare');
+        if (cell && place.wood >= LAND.preparationWood && place.thatch >= LAND.preparationThatch) {
+          place.wood -= LAND.preparationWood; place.thatch -= LAND.preparationThatch;
+          place.development.projects.push({ id: ++this.id, kind: 'prepare', x: cell.x, y: cell.y, work: Math.max(LAND.preparationWork, Math.ceil((cell.stoneDeposit - 4) / 2)), progress: 0, materials: { wood: LAND.preparationWood, thatch: LAND.preparationThatch }, participants: [], createdMonth: this.month, expectedBenefit: Math.round(cell.fertility * 50), status: 'active' });
+        }
+      }
       const available = workers.filter(person => !person.longTask && !person.expeditionId && !person.plan && person.hunger < DEVELOPMENT.workerHungerLimit);
       const maxBuilders = Math.max(1, Math.floor(available.length * (reserveMonths < 1 ? DEVELOPMENT.shortageWorkerShare : DEVELOPMENT.normalWorkerShare)));
       const jobs = {};
@@ -108,13 +115,20 @@ export const developmentSystem = {
     if (place.development?.jobs?.[person.id] !== 'project' || person.hunger >= DEVELOPMENT.workerHungerLimit || person.longTask || person.expeditionId) return false;
     const project = place.development.projects.find(item => item.status === 'active' && (item.kind !== 'farm' || this.knows(person, 'farming')) && (item.workers || 0) < Math.max(1, Math.ceil(this.residents(place).length * DEVELOPMENT.normalWorkerShare)));
     if (!project) return false;
+    if (this.cargoAmount(person) >= 12) { this.moveToward(person, place, 1); this.deliverCargo(person); person.task = '運送工程物資'; return true; }
     for (let step = 0; step < 3 && distance(person, project) > 1; step++) this.moveToward(person, project, 1);
     if (distance(person, project) > 1) { person.onExpedition = true; person.task = '前往共同工程'; return true; }
     if (project.kind === 'clear') {
       const cell = this.getCell(project.x, project.y);
       if (cell?.tree && this.cargoAmount(person) < 12) this.chopTree(person, cell);
       if (!cell?.tree) project.progress = project.work;
+    } else if (project.kind === 'prepare') {
+      const cell = this.getCell(project.x, project.y);
+      if (this.cargoAmount(person) >= 12) { this.moveToward(person, place, 1); this.deliverCargo(person); person.task = '運送石材'; return true; }
+      if (cell?.stoneDeposit > 0) { cell.stoneDeposit = Math.max(0, cell.stoneDeposit - 2); this.packCargo(person, 'stone', 1); }
+      project.progress++; person.hunger += ACTIONS.openFarmPlot.hungerCost / project.work; person.task = '整備土地';
     } else { project.progress++; person.hunger += ACTIONS.openFarmPlot.hungerCost / project.work; person.task = '共同開墾農田'; }
+    this.recordLandActivity(project.x, project.y, place.id, LAND.workGain, project.kind === 'farm' ? 'preparing' : null);
     project.workers = (project.workers || 0) + 1;
     person.onExpedition = project.progress < project.work;
     if (!project.participants.includes(person.id)) project.participants.push(person.id);
@@ -130,7 +144,14 @@ export const developmentSystem = {
         if (cell && !cell.tree && !cell.barrier) {
           place.fields.push({ id: project.id, x: cell.x, y: cell.y, phase: 'growing', age: 0, growth: 0, viability: 1, damage: 0, lastDamageMonth: null, care: 0, soil: Math.round(cell.fertility * 100), managerId: project.participants[0] ?? null });
           place.farmPlots = place.fields.length;
+          cell.landPreparation = 100; cell.development = Math.max(cell.development || 0, 60); cell.landUse = 'farm'; cell.ownerSettlementId = place.id;
         } else { place.wood += project.materials.wood; place.seeds += project.materials.seeds; }
+      } else if (project.kind === 'prepare') {
+        const cell = this.getCell(project.x, project.y);
+        if (cell && cell.stoneDeposit < 5) { cell.landPreparation = 100; cell.development = Math.max(cell.development || 0, 20); if (cell.terrain === 'hill') cell.terrain = 'grass'; }
+      } else if (project.kind === 'clear') {
+        const cell = this.getCell(project.x, project.y);
+        if (cell && !cell.tree) { cell.landPreparation = Math.max(cell.landPreparation || 0, 65); cell.development = Math.max(cell.development || 0, 15); if (cell.terrain === 'forest') cell.terrain = 'grass'; }
       }
       this.log(`${place.name}完成${project.kind === 'farm' ? '農田開墾' : '土地清理'}，參與 ${project.participants.length} 人。`, 'normal', { action: 'development-complete', kind: project.kind, settlementId: place.id, x: project.x, y: project.y });
     }

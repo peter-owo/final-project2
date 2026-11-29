@@ -15,6 +15,7 @@ import { husbandrySystem } from './systems/husbandry.js';
 import { defenseSystem } from './systems/defense.js';
 import { frontierSystem } from './systems/frontier.js';
 import { developmentSystem } from './systems/development.js';
+import { landSystem } from './systems/land.js';
 
 export const WIDTH = WORLD.width;
 export const HEIGHT = WORLD.height;
@@ -186,7 +187,7 @@ export class World {
 }
 
 // The current model shares one state object; each system owns its methods and update phase.
-for (const system of [geographySystem, storageSystem, settlementSystem, environmentSystem, peopleSystem, ecologySystem, workSystem, knowledgeSystem, agricultureSystem, socialSystem, husbandrySystem, defenseSystem, frontierSystem, developmentSystem, chronicleSystem]) {
+for (const system of [geographySystem, storageSystem, settlementSystem, environmentSystem, peopleSystem, ecologySystem, workSystem, knowledgeSystem, agricultureSystem, socialSystem, husbandrySystem, defenseSystem, frontierSystem, developmentSystem, landSystem, chronicleSystem]) {
   for (const [name, descriptor] of Object.entries(Object.getOwnPropertyDescriptors(system))) {
     if (Object.hasOwn(World.prototype, name)) throw new Error(`Duplicate world method: ${name}`);
     Object.defineProperty(World.prototype, name, descriptor);

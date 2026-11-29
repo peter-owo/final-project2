@@ -10,3 +10,4 @@ export { HUSBANDRY } from './husbandry.js';
 export { DEFENSE } from './defense.js';
 export { FRONTIER } from './frontier.js';
 export { DEVELOPMENT } from './development.js';
+export { LAND } from './land.js';

@@ -39,7 +39,7 @@ export const ecologySystem = {
       else if (cell.hazard === 'flood') animal.health -= EVENTS.flood.animalDamagePerMonth;
       if (animal.health <= 0) { recordDeath(animal, cell.hazard || 'hazard'); continue; }
       if (pen && animal.enclosureId === pen.id) {
-        const crowding = Math.max(0, this.penLoad(pen) - HUSBANDRY.pen.capacity);
+        const crowding = Math.max(0, this.penLoad(pen) - this.penCapacity(pen));
         if (crowding) animal.stress = clamp(animal.stress + crowding * HUSBANDRY.overcrowdingStress * (1 - animal.docility * 0.25), 0, 100);
         const forageCell = this.penCells(pen).sort((a, b) => b.plants - a.plants)[0];
         if (forageCell && distance(animal, forageCell) > 0) this.moveToward(animal, forageCell, 1);
@@ -104,7 +104,7 @@ export const ecologySystem = {
         const mate = this.nearby(animals, animal, species.mateRadius, a => a.species === animal.species && a.sex === 'm' && a.age >= species.maturity && a.hunger < ANIMAL.mateHungerBelow && a.health > 0 && a.enclosureId === animal.enclosureId);
         const foodAvailable = species.prey ? animals.some(a => (a.species === 'deer' || a.species === 'boar') && a.health > 0 && distance(a, animal) <= ANIMAL.predatorPreyRadius) : cell.plants > ANIMAL.plantFoodForReproduction || animal.lastFedMonth === this.month;
         const penForBirth = this.enclosureOf(animal);
-        const room = animal.enclosureId == null || (penForBirth && this.penLoad(penForBirth) + animals.filter(item => item.enclosureId === penForBirth.id && item.pregnant > 0 && item.health > 0).length * HUSBANDRY.birthSpace <= HUSBANDRY.pen.capacity);
+        const room = animal.enclosureId == null || (penForBirth && this.penLoad(penForBirth) + animals.filter(item => item.enclosureId === penForBirth.id && item.pregnant > 0 && item.health > 0).length * HUSBANDRY.birthSpace <= this.penCapacity(penForBirth));
         if (mate.length && foodAvailable && room && animal.stress < HUSBANDRY.stressedAbove && this.rand() < species.birthChance) { animal.pregnant = species.gestation; animal.pregnancyFatherId = (penForBirth?.breedingGoal === 'docility' ? mate.sort((a, b) => b.docility - a.docility)[0] : mate[0]).id; }
       }
     }
