@@ -102,6 +102,7 @@ export const husbandrySystem = {
         continue;
       }
       this.village.enclosures.push({ id: site.id, x: site.x, y: site.y, entranceX: site.x, entranceY: site.y, cells: this.penFootprint(site).map(cell => ({ x: cell.x, y: cell.y })), health: HUSBANDRY.pen.health, managerId: site.managerId, breedingGoal: 'docility', builtMonth: this.month, emptySinceMonth: this.month });
+      for (const cell of this.penFootprint(site)) { cell.landPreparation = Math.max(cell.landPreparation || 0, 55); cell.landUse = 'pasture'; cell.ownerSettlementId = this.village.id; }
       this.log(`(${site.x}, ${site.y}) 的木柵圈完工，可容納 ${HUSBANDRY.pen.capacity} 隻動物。`, 'husbandry', { action: 'pen-complete', penId: site.id, x: site.x, y: site.y });
     }
   },
