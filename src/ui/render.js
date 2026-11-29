@@ -14,7 +14,7 @@ function prepare(canvas, width, height) {
   return ctx;
 }
 
-export function renderWorld(canvas, world, selected = null, aim = false, layer = 'terrain') {
+export function renderWorld(canvas, world, selected = null, aim = false, layer = 'terrain', speed = 1) {
   const scale = Math.min(1, 128 / world.width, 96 / world.height);
   const width = world.width * TILE * scale;
   const height = world.height * TILE * scale;
@@ -151,6 +151,25 @@ export function renderWorld(canvas, world, selected = null, aim = false, layer =
     ctx.stroke();
     ctx.strokeStyle = '#ffe9a4'; ctx.strokeRect(team.target.x * TILE + 4, team.target.y * TILE + 4, 12, 12);
     if (team.camp) { ctx.fillStyle = '#a46d4e'; ctx.fillRect(team.camp.x * TILE + 4, team.camp.y * TILE + 9, 12, 8); }
+  }
+  const movementTraces = world.consumeVisualSteps();
+  if (speed >= 4) {
+    ctx.save();
+    ctx.globalAlpha = 0.55;
+    ctx.lineWidth = 3;
+    ctx.lineCap = 'round';
+    for (const trace of movementTraces) {
+      ctx.strokeStyle = trace.species ? SPECIES[trace.species]?.color || '#d7c990' : '#f5dca3';
+      ctx.beginPath();
+      let drawing = false;
+      for (const point of trace.points) {
+        if (!point) { drawing = false; continue; }
+        const x = point[0] * TILE + TILE / 2, y = point[1] * TILE + TILE / 2;
+        if (drawing) ctx.lineTo(x, y); else { ctx.moveTo(x, y); drawing = true; }
+      }
+      ctx.stroke();
+    }
+    ctx.restore();
   }
   const counters = new Map();
   for (const animal of world.animals) {

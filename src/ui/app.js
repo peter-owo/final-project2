@@ -5,6 +5,7 @@ import { saveWorld, loadWorld } from '../simulation/persistence.js';
 
 const $ = id => document.getElementById(id);
 let world = new World();
+world.enableVisualSteps();
 let speed = 1;
 let selected = null;
 let mapLayer = 'terrain';
@@ -12,12 +13,14 @@ let pendingEvent = null;
 let lastFrame = performance.now();
 let accumulator = 0;
 let lastDraw = 0;
+let statsDirty = false;
 let visibleLogCount = 20;
 const TICK_MS = 80;
 const eventLabels = { ...Object.fromEntries(Object.entries(EVENTS).map(([key, value]) => [key, value.name])), dinosaur: '放出恐龍' };
 const layerPicker = document.createElement('select');
 layerPicker.setAttribute('aria-label', '地圖圖層');
-layerPicker.className = 'speed-button';
+layerPicker.className = 'map-layer-select';
+layerPicker.style.cssText = 'background:#17343d;color:#f0d49f;border:1px solid #45616a;border-radius:6px;padding:7px 9px;';
 for (const [value, label] of [['terrain', '地形'], ['owner', '土地所有權'], ['activity', '活動強度'], ['development', '開發程度'], ['security', '安全程度'], ['value', '土地價值'], ['contest', '地域爭議']]) {
   const option = document.createElement('option'); option.value = value; option.textContent = label; layerPicker.append(option);
 }
@@ -193,17 +196,18 @@ function updateDetails() {
   if (territory.length) add('地域影響', territory.slice(0, 2).map(entry => `${world.settlements.find(place => place.id === entry.settlementId)?.name || entry.settlementId} ${entry.strength.toFixed(1)}`).join(' / '));
 }
 
-function refresh() { updateStats(); updateLog(); updateDetails(); renderWorld($('worldCanvas'), world, selected, !!pendingEvent, mapLayer); }
+function refresh() { updateStats(); updateLog(); updateDetails(); renderWorld($('worldCanvas'), world, selected, !!pendingEvent, mapLayer, speed); }
 
 const speedControls = document.querySelector('.time-controls');
 for (const rate of [24, 48]) {
   const button = document.createElement('button'); button.className = 'speed-button'; button.dataset.speed = String(rate); button.textContent = `${rate}×`;
   speedControls.append(button);
 }
-document.querySelectorAll('.speed-button').forEach(button => button.addEventListener('click', () => {
+document.querySelectorAll('button[data-speed]').forEach(button => button.addEventListener('click', () => {
   speed = Number(button.dataset.speed);
   accumulator = 0;
-  document.querySelectorAll('.speed-button').forEach(other => other.classList.toggle('active', other === button));
+  $('mapNote').textContent = speed >= 4 ? '加速時淡線標示實際經過的格子' : '點選島嶼地圖，查看當地生態';
+  document.querySelectorAll('button[data-speed]').forEach(other => other.classList.toggle('active', other === button));
   updateStats();
 }));
 
@@ -237,6 +241,7 @@ $('worldCanvas').addEventListener('pointerleave', () => { $('coordinate').textCo
 
 $('resetBtn').addEventListener('click', () => {
   world = new World(); selected = null; pendingEvent = null; accumulator = 0; visibleLogCount = 20;
+  world.enableVisualSteps();
   document.querySelectorAll('.event-button').forEach(button => button.classList.remove('active'));
   $('eventHint').textContent = '事件會影響食物、健康與繁衍。';
   $('tileDetails').innerHTML = '<span class="empty-icon">⌖</span><p>選擇地圖上的一格，查看地形、植被與生命。</p>';
@@ -265,6 +270,7 @@ $('loadFile').addEventListener('change', async event => {
   try {
     const restored = loadWorld(JSON.parse(await file.text()));
     world = restored; selected = null; pendingEvent = null; accumulator = 0; visibleLogCount = 20;
+    world.enableVisualSteps();
     document.querySelectorAll('.event-button').forEach(button => button.classList.remove('active'));
     $('eventHint').textContent = '事件會影響食物、健康與繁衍。';
     $('tileDetails').innerHTML = '<span class="empty-icon">⌖</span><p>選擇地圖上的一格，查看地形、植被與生命。</p>';
@@ -281,14 +287,18 @@ $('helpDialog').addEventListener('click', event => { if (event.target === $('hel
 function animate(now) {
   const delta = Math.min(now - lastFrame, 150);
   lastFrame = now;
+  let steps = 0;
   if (speed) {
     accumulator = Math.min(accumulator + delta * speed, TICK_MS * speed * 3);
-    let steps = 0;
     const frameStart = performance.now();
     while (accumulator >= TICK_MS && steps < Math.max(12, speed * 2) && performance.now() - frameStart < 18) { world.stepDay(); accumulator -= TICK_MS; steps++; }
-    if (steps) { updateStats(); updateLog(); updateDetails(); }
+    if (steps) statsDirty = true;
   }
-  if (now - lastDraw > 80) { renderWorld($('worldCanvas'), world, selected, !!pendingEvent, mapLayer); lastDraw = now; }
+  if (now - lastDraw > 80) {
+    if (statsDirty) { updateStats(); updateLog(); updateDetails(); statsDirty = false; }
+    renderWorld($('worldCanvas'), world, selected, !!pendingEvent, mapLayer, speed);
+    lastDraw = now;
+  }
   requestAnimationFrame(animate);
 }
 

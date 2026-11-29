@@ -72,6 +72,28 @@ export const geographySystem = {
     return !cell.barrier || cell.barrier.kind === 'gate' && !agent.species;
   },
 
+  enableVisualSteps() {
+    if (!Object.hasOwn(this, '_captureVisualSteps')) Object.defineProperty(this, '_captureVisualSteps', { value: true, configurable: true });
+  },
+
+  recordVisualStep(agent, fromX, fromY) {
+    if (!this._captureVisualSteps) return;
+    if (!Object.hasOwn(this, '_visualSteps')) Object.defineProperty(this, '_visualSteps', { value: new Map(), configurable: true });
+    const key = `${agent.species ? 'animal' : 'person'}:${agent.id}`;
+    let trace = this._visualSteps.get(key);
+    if (!trace) { trace = { species: agent.species || null, points: [] }; this._visualSteps.set(key, trace); }
+    const last = trace.points.at(-1);
+    if (last && (last[0] !== fromX || last[1] !== fromY)) trace.points.push(null);
+    if (!last || !Array.isArray(last) || last[0] !== fromX || last[1] !== fromY) trace.points.push([fromX, fromY]);
+    trace.points.push([agent.x, agent.y]);
+    if (trace.points.length > 40) trace.points.splice(0, trace.points.length - 40);
+  },
+  consumeVisualSteps() {
+    const traces = this._visualSteps ? [...this._visualSteps.values()] : [];
+    this._visualSteps?.clear();
+    return traces;
+  },
+
   pathStep(agent, target) {
     const key = (x, y) => y * this.width + x;
     const visited = new Set([key(agent.x, agent.y)]);
@@ -106,13 +128,14 @@ export const geographySystem = {
     const guided = (agent._pathMode || 0) > 0 || !greedy;
     const step = guided ? this.pathStep(agent, target) : greedy;
     if (agent._pathMode > 0) agent._pathMode--;
-    if (step) { agent._priorX = agent.x; agent._priorY = agent.y; agent.x = step.x; agent.y = step.y; this.onEnterCell(agent); }
+    if (step) { const fromX = agent.x, fromY = agent.y; agent._priorX = fromX; agent._priorY = fromY; agent.x = step.x; agent.y = step.y; this.recordVisualStep(agent, fromX, fromY); this.onEnterCell(agent); }
   },
 
   wander(agent) {
     const options = [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]].filter(([dx, dy]) => this.canEnter(agent, agent.x + dx, agent.y + dy));
     const [dx, dy] = options[Math.floor(this.rand() * options.length)];
-    agent.x += dx; agent.y += dy; if (dx || dy) this.onEnterCell(agent);
+    const fromX = agent.x, fromY = agent.y;
+    agent.x += dx; agent.y += dy; if (dx || dy) { this.recordVisualStep(agent, fromX, fromY); this.onEnterCell(agent); }
   },
 
   flee(agent, threat) {
@@ -121,7 +144,9 @@ export const geographySystem = {
       .filter(cell => cell && this.canEnter(agent, cell.x, cell.y) && cell.hazard !== 'fire');
     options.sort((a, b) => distance(b, threat) - distance(a, threat));
     if (options.length && distance(options[0], threat) > distance(agent, threat)) {
+      const fromX = agent.x, fromY = agent.y;
       agent.x = options[0].x; agent.y = options[0].y;
+      this.recordVisualStep(agent, fromX, fromY);
       this.onEnterCell(agent);
     }
   },
