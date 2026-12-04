@@ -1,9 +1,9 @@
 import { World } from './World.js';
 import { validateWorld } from './validate.js';
-import { KNOWLEDGE, PERFORMANCE } from '../../rules/index.js';
+import { KNOWLEDGE, PERFORMANCE, ANIMAL } from '../../rules/index.js';
 
 export const SAVE_FORMAT = 'island-chronicle-world';
-export const SAVE_VERSION = 9;
+export const SAVE_VERSION = 10;
 
 function upgradeV1(oldState) {
   const state = structuredClone(oldState);
@@ -86,7 +86,7 @@ export function saveWorld(world) {
 }
 
 export function loadWorld(snapshot) {
-  if (!snapshot || snapshot.format !== SAVE_FORMAT || ![1, 2, 3, 4, 5, 6, 7, 8, SAVE_VERSION].includes(snapshot.version) || !snapshot.state || typeof snapshot.state !== 'object') throw new Error('Unsupported or invalid world save');
+  if (!snapshot || snapshot.format !== SAVE_FORMAT || ![1, 2, 3, 4, 5, 6, 7, 8, 9, SAVE_VERSION].includes(snapshot.version) || !snapshot.state || typeof snapshot.state !== 'object') throw new Error('Unsupported or invalid world save');
   const socialState = snapshot.version === 1 ? upgradeV2(upgradeV1(snapshot.state)) : snapshot.version === 2 ? upgradeV2(snapshot.state) : snapshot.state;
   const husbandryState = snapshot.version < 4 ? upgradeV3(socialState) : socialState;
   const phaseFiveState = snapshot.version < 5 ? upgradeV4(husbandryState) : husbandryState;
@@ -102,6 +102,8 @@ export function loadWorld(snapshot) {
   state.polities ??= [];
   state.conflicts ??= [];
   state.populationEvents ??= [];
+  state.animalDeathCauses ??= {};
+  for (const animal of state.animals || []) animal.lastHuntDay ??= -ANIMAL.predatorDailyAttackIntervalDays;
   if (snapshot.version < 9) { state.polities = []; state.conflicts = []; state.populationEvents = []; }
   if (snapshot.version < 8 && state.logs?.length > PERFORMANCE.history.detailedEventLimit) {
     const recent = state.logs.filter(event => event.month >= state.month - PERFORMANCE.history.detailedEventMonths).slice(0, PERFORMANCE.history.detailedEventLimit);
@@ -157,7 +159,7 @@ export function loadWorld(snapshot) {
       relation.territorialLoss ??= 0; relation.economicDependency ??= 0; relation.perceivedThreat ??= 0; relation.tradeValue ??= 0;
     }
   }
-  for (const person of state.people || []) { person.supportId ??= null; person.conflictId ??= null; person.conflictRations ??= []; person.nutritionHistory ??= []; person.skills ??= {}; person.lastSkillWorkMonth ??= {}; }
+  if (snapshot.version < 10) for (const person of state.people || []) { person.supportId ??= null; person.conflictId ??= null; person.conflictRations ??= []; person.nutritionHistory ??= []; person.skills ??= {}; person.lastSkillWorkMonth ??= {}; }
   for (const cell of state.cells.flat()) {
     cell.naturalTerrain ??= cell.terrain;
     cell.landPreparation ??= 0;
@@ -173,8 +175,25 @@ export function loadWorld(snapshot) {
     cell.lastUsedTime ??= null;
     cell.protectedAreaId ??= null;
   }
+  if (snapshot.version < 10) {
+    state.preset = 'island';
+    const migrated = new World(state.seed, { width: state.width, height: state.height, preset: state.preset });
+    for (const row of state.cells) for (const cell of row) {
+      const generated = migrated.getCell(cell.x, cell.y);
+      cell.elevation = generated.elevation;
+      cell.slope = generated.slope;
+      cell.fireIntensity = cell.hazard === 'fire' ? 1 : 0;
+      cell.smoke = 0;
+    }
+    migrated.cells = state.cells;
+    migrated.initializeHydrology();
+    migrated.initializeVegetation();
+    for (const agent of [...state.people, ...state.animals]) migrated.initializeBiologyAgent(agent);
+    state.waterLedger = migrated.waterLedger;
+    state.dailyClimate = migrated.dailyClimate;
+  }
   state.village = structuredClone(state.settlements[0]);
-  const world = new World(state.seed, { width: state.width, height: state.height });
+  const world = new World(state.seed, { width: state.width, height: state.height, preset: state.preset });
   for (const key of Object.keys(world)) {
     if (!Object.hasOwn(state, key)) throw new Error(`World save is missing ${key}`);
     world[key] = key === 'extinct' ? new Set(state.extinct) : structuredClone(state[key]);

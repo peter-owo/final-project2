@@ -201,7 +201,9 @@ test('a mature society without animals or crops cannot live on gathering alone',
   const world = new World(29);
   for (let month = 0; month < 60; month++) world.step();
   const before = world.people.length;
-  assert.ok(before > 20);
+  assert.ok(before >= 12);
+  assert.ok(world.village.fields.length >= 10);
+  assert.ok(world.village.enclosures.length > 0);
   world.animals = [];
   world.village.fields = []; world.village.farmPlots = 0; world.village.seeds = 0;
   for (const person of world.people) delete person.knowledge.farming;

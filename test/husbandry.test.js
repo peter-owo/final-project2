@@ -1,4 +1,4 @@
-import test from 'node:test';
+﻿import test from 'node:test';
 import assert from 'node:assert/strict';
 import { World } from '../sim.js';
 import { HUSBANDRY, SPECIES } from '../rules/index.js';
@@ -321,7 +321,7 @@ test('version 4 pen saves migrate without inventing an earlier empty period', ()
   delete snapshot.state.village.enclosures[0].emptySinceMonth;
   const restored = loadWorld(snapshot);
   assert.equal(restored.village.enclosures[0].emptySinceMonth, restored.month);
-  assert.equal(saveWorld(restored).version, 9);
+  assert.equal(saveWorld(restored).version, 10);
   assert.equal(restored.village.enclosures[0].id, pen.id);
 });
 
@@ -406,7 +406,7 @@ test('a version 3 world upgrades animals without inventing a captive history', (
   const restored = loadWorld(snapshot);
   assert.ok(restored.animals.every(animal => animal.enclosureId == null && animal.motherId == null));
   assert.equal(restored.village.enclosures.length, 0);
-  assert.equal(saveWorld(restored).version, 9);
+  assert.equal(saveWorld(restored).version, 10);
 });
 
 test('unmodified seeded simulation can build a pen without breaking resource invariants', () => {

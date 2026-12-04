@@ -1,49 +1,23 @@
-# 島嶼紀事
+﻿# 島嶼紀事（Civilization Simulator）
 
-一個以瀏覽器原生 Canvas 製作的文明與生態模擬器。玩家觀察島上的人類、鹿、野豬、狼，以及可能被放入島上的恐龍；可調整時間速度並投放天災。
+瀏覽器中的島嶼生態與文明模擬器。居民會依資源、知識、家庭與聚落需求工作和移動；水文、植被、動物、農田、倉庫、遠征、土地與共同體也隨時間改變。玩家可在等角 2.5D 或俯視地圖觀察、切換速度、施放事件並存讀世界。預設地圖 128 × 96 格，初始 16 人。
 
-## 遊玩
+## 啟動與操作
 
-執行 `npm run dev`，然後開啟 `http://localhost:4173`。模組腳本需要 HTTP 伺服器，不能直接以 `file://` 開啟。網站也可直接部署到 GitHub Pages。畫面上的「儲存／讀取」使用完整世界存檔；「下載完整紀錄」只匯出歷史。
+需要可執行 ES modules 的現代瀏覽器與 Node.js。於本目錄執行 `npm run dev`，開啟 `http://localhost:4173`。介面可暫停或加速、點選地塊查看資料、點選聚落查看人口和經濟、施放隕石／恐龍／瘟疫／野火／洪水／乾旱／風暴。世界 JSON 可續跑；事件紀錄 JSON 用於分析。
 
-## 模擬規則
+## 開發與批次模擬
 
-- 白天與夜晚交替；30 天算一個月。夜晚降溫，村民會回自己的住所，遠行隊可能露宿。村民可預約床位並實際搬遷。
-- 人類有生命、飢餓與傷勢數值，會採集、狩獵、存糧、砍樹、種樹、採石、建屋及耕作。茅草屋、木屋、石屋各有材料、工日、床位、保暖和倉庫容量。
-- 每格野果、茅草和石材都有存量；採集不保證有食物。草食動物取食植被，野豬也會消耗野果；狼與恐龍追獵，只有殺死獵物才會吃飽。村民會實際相遇、建立伴侶及家戶；生育需要近期接觸、食物與健康條件，子女保留父母 ID。
-- 村民觀察草食動物後，可能消耗木材與茅草建造占地 3×3 格的木柵圈，帶穀物誘餌活捉鹿或野豬，再牽到圈內。村民會優先補足同種配偶，以跨日任務餵養、修理圍欄及屠宰多餘個體；肉品進倉時保留動物來源。幼獸在擁擠時仍留在母獸身旁，壓力會增加。動物有後天熟悉度、可遺傳的溫馴性與世代資料。
-- 野火、洪水、隕石、瘟疫、乾旱、暴風雨和恐龍會改變環境或生物狀態。
-- 村民可在附近觀察、花材料和時間實驗、互相教學，個別掌握火種、石器、種植與動物照護；沒有持有者時知識可失傳。動物照護實驗需要活的圈養動物與實際穀物。農田要播種、等待、照護與收割，也可能因乾旱而失敗。
-- 島嶼紀錄保留近期事件、重大事件與分層統計；一般舊事件按年份及類型彙整，可從網頁下載 JSON。
+```powershell
+npm test
+npm run simulate -- --seed=42 --months=120
+npm run evaluate -- --seeds=1,7,42,91,1234 --months=120
+```
 
-## 觀察介面與效能
+`sim.js` 對外轉出 `World`、預設尺寸和物種規則。也可在程式中使用 `new World(seed, { width, height, preset })` 建立 32 × 24 至 384 × 288 格的世界；`preset` 可為 `island`、`archipelago`、`continent`、`forest`、`grassland`、`dry`、`cold`、`rich`、`scarce` 或 `random`。`stepDay()` 推進半日，`step()` 推進一個月。
 
-地圖是主畫面；速度與圖層分開控制。點選聚落中心、住宅、農田、牧場或受控制地塊，會框出實際控制範圍並顯示選取當下的固定快照。可按「更新資料」重新擷取。事件、歷史及詳細資料收在可展開區。效能量測預設關閉，可在詳細資料區啟用。
+## 文件
 
-世界存檔目前為 v8，仍可讀取 v1～v7。活躍世界保留最多 5,000 筆近期事件、120 個月統計及 100 年年度統計；較舊資料依年代彙整。空間索引、尋路快取與渲染快取不會寫入存檔。
+從 [`docs/README.md`](docs/README.md) 開始閱讀完整的架構、機制、時間、資料、存檔與驗證文件。數值及門檻的定義見 [`rules/README.md`](rules/README.md)。程式碼是最終權威來源，尤其是 [`World.js`](src/simulation/World.js) 的排程與各 [`systems/`](src/simulation/systems/) 的更新邏輯。
 
-模擬核心在 `src/simulation/World.js`，系統分布於 `src/simulation/systems/`；畫面在 `src/ui/`。根目錄 `sim.js` 保留舊匯入路徑。規則使用可重現的種子亂數，存檔包含亂數狀態。
-
-所有可調整的生命、飢餓、建築、樹木、天氣、行動與災害數值集中在 [`rules/`](rules/README.md)。該文件也說明晝夜與每月更新順序、消長公式，以及模型參考資料。
-
-## 設計文件
-
-- [ARCHITECTURE.md](docs/ARCHITECTURE.md)：目前程式邊界、資料流與長期擴充方向。
-- [TIME_MODEL.md](docs/TIME_MODEL.md)：晝夜、月結算與執行順序。
-- [ROADMAP.md](docs/ROADMAP.md)：`add.txt` 構想的實作狀態與下一步驗收條件。
-- [VALIDATION.md](docs/VALIDATION.md)：不變條件、長期測試與模型限制。
-- [PERSISTENCE.md](docs/PERSISTENCE.md)：版本化世界存檔。
-- [DECISIONS.md](docs/DECISIONS.md)：平台與資料架構決策。
-- [DATA_CONTRACTS.md](docs/DATA_CONTRACTS.md)：實體、單位與下一版命令事件契約。
-- [REQUIREMENTS.md](docs/REQUIREMENTS.md)：`add.txt` 十項底層原則的實作對照。
-- [CIVILIZATION_REVIEW.md](docs/CIVILIZATION_REVIEW.md)：這次文明停滯分析、實作、實測與未完成項目。
-- [PHASE4_REVIEW.md](docs/PHASE4_REVIEW.md)：住宅、人口與畜牧階段的實測、回歸比較及未完成項目。
-- [PHASE5_REVIEW.md](docs/PHASE5_REVIEW.md)：畜牧生產閉環、長期評估與 Phase 5 後續階段。
-
-## 測試
-
-`npm test`
-
-批次評估：`npm run evaluate -- --seeds=1,7,42,91,1234 --months=120`。
-
-無畫面模擬：`npm run simulate -- --seed=42 --months=120`。
+本專案的數值是遊戲模型單位，不應解讀為已校準的真實人口、生態或歷史預測。

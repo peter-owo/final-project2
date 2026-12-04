@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { World } from '../src/simulation/World.js';
-import { FRONTIER } from '../rules/index.js';
+import { FRONTIER, TREE } from '../rules/index.js';
 import { saveWorld, loadWorld } from '../src/simulation/persistence.js';
 
 test('animals damage a field only after entering it, and defenses change passage', () => {
@@ -26,7 +26,7 @@ test('animals damage a field only after entering it, and defenses change passage
 test('gathered wood stays with its carrier until delivery', () => {
   const world = new World(14, { width: 44, height: 32 });
   const person = world.people[0];
-  const tile = world.randomLand(cell => cell.tree && cell.tree.size >= 25 && Math.abs(cell.x - world.village.x) + Math.abs(cell.y - world.village.y) > 4);
+  const tile = world.randomLand(cell => cell.tree && cell.tree.size >= TREE.minimumChopSize && Math.abs(cell.x - world.village.x) + Math.abs(cell.y - world.village.y) > 4);
   person.x = tile.x; person.y = tile.y; person.hunger = 10;
   const wood = world.village.wood;
   assert.equal(world.chopTree(person, tile), true);

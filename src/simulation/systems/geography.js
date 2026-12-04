@@ -8,27 +8,86 @@ export const geographySystem = {
     const radius = Math.hypot((nx - 0.5) / 0.5, (ny - 0.5) / 0.5);
     const macro = fractalNoise(nx * 3.2, ny * 3.2, this.seed, 4);
     const coast = fractalNoise(nx * 8, ny * 8, this.seed + 811, 3);
-    const elevation = 0.82 - radius * 0.7 + macro * 0.39 + coast * 0.13;
+    const shape = this.preset === 'continent' ? 0.52 : this.preset === 'archipelago' ? 1.05 : this.preset === 'random' ? 0.35 : 0.7;
+    const lift = this.preset === 'continent' ? 0.08 : this.preset === 'archipelago' ? -0.10 : 0;
+    const elevation = clamp(0.82 + lift - radius * shape + macro * 0.39 + coast * 0.13, 0, 1);
     const moistureNoise = perlin(nx * 4.1 + 7, ny * 4.1 - 3, this.seed + 29);
     const forestNoise = fractalNoise(nx * 5.8 + 3, ny * 5.8, this.seed + 277, 3);
     const ridge = 1 - Math.abs(perlin(nx * 3.6 + 1, ny * 2.5 + 4, this.seed + 613) * 2 - 1);
     const highland = perlin(nx * 2.2 + 4, ny * 2.2 + 2, this.seed + 397);
-    const riverY = this.height * (0.69 + (perlin(nx * 3.5 + 2, 1.7, this.seed + 109) - 0.5) * 0.22);
-    const riverDistance = Math.abs(y - riverY);
-    const river = nx > 0.43 && nx < 0.96 && riverDistance < Math.max(0.8, this.height * 0.009) && elevation > 0.16;
-    const lakeDistance = Math.hypot((nx - 0.49) / 0.052, (ny - 0.69) / 0.055);
-    const lake = lakeDistance + coast * 0.75 < 0.9 && elevation > 0.16;
+    const lakeX = 0.47 + (perlin(2.3, 4.7, this.seed + 109) - 0.5) * 0.35;
+    const lakeY = 0.62 + (perlin(4.1, 1.9, this.seed + 211) - 0.5) * 0.27;
+    const lakeDistance = Math.hypot((nx - lakeX) / 0.045, (ny - lakeY) / 0.05);
+    const lake = lakeDistance + coast * 0.35 < 0.9 && elevation > 0.16 && elevation < 0.65;
     let terrain = elevation < 0.16 ? 'water' : elevation < 0.23 ? 'sand' : 'grass';
     let waterKind = terrain === 'water' ? 'sea' : null;
-    if (river || lake) { terrain = 'water'; waterKind = lake ? 'lake' : 'river'; }
-    else if (terrain !== 'water' && riverDistance < this.height * 0.055 && nx > 0.43 && elevation < 0.6) terrain = 'valley';
+    if (lake) { terrain = 'water'; waterKind = 'lake'; }
     else if (terrain === 'grass' && elevation > 0.38 && ridge > 0.77 && highland > 0.55) terrain = 'mountain';
     else if (terrain === 'grass' && elevation > 0.34 && ridge > 0.61 && highland > 0.48) terrain = 'hill';
-    else if (terrain === 'grass' && forestNoise + moistureNoise * 0.65 > 0.4) terrain = 'forest';
-    const fertility = clamp(TERRAIN[terrain].fertility * (0.72 + moistureNoise * 0.5), 0, 1);
+    else if (terrain === 'grass' && forestNoise + moistureNoise * 0.65 + (this.preset === 'forest' ? 0.24 : this.preset === 'grassland' || this.preset === 'dry' ? -0.25 : 0) > 0.4) terrain = 'forest';
+    const fertilityMultiplier = this.preset === 'rich' ? 1.2 : this.preset === 'scarce' ? 0.72 : this.preset === 'dry' ? 0.78 : 1;
+    const fertility = clamp(TERRAIN[terrain].fertility * (0.72 + moistureNoise * 0.5) * fertilityMultiplier, 0, 1);
     const hasTree = terrain === 'forest' ? this.rand() < TREE.initialChanceInForest : (terrain === 'grass' || terrain === 'valley') && this.rand() < TREE.initialChanceInGrass;
-    const plants = terrain === 'water' ? 0 : Math.round((PLANTS.initialMin + this.rand() * PLANTS.initialRandom) * fertility);
-    return { x, y, terrain, naturalTerrain: terrain, landPreparation: 0, development: 0, activityIntensity: 0, security: 0, landValue: 0, landUse: 'wild', ownerSettlementId: null, claimStrength: 0, contestation: 0, claimMonths: 0, lastUsedTime: null, protectedAreaId: null, waterKind, fertility, plants, berries: terrain === 'water' ? 0 : Math.round(plants * (terrain === 'forest' ? 0.12 : 0.07)), thatch: terrain === 'water' ? 0 : Math.round(plants * (terrain === 'grass' || terrain === 'valley' ? 0.45 : 0.12)), stoneDeposit: terrain === 'hill' || terrain === 'mountain' ? 12 + Math.floor(this.rand() * 20) : 0, moisture: terrain === 'water' ? 100 : clamp(CLIMATE.initialMoistureMin + moistureNoise * CLIMATE.initialMoistureRandom, 0, 100), tree: hasTree ? this.createTree(TREE.initialAgeMin + Math.floor(this.rand() * TREE.initialAgeRandom)) : null, barrier: null, hazard: null, hazardMonths: 0, settlement: 0 };
+    const resourceMultiplier = this.preset === 'rich' ? 1.2 : this.preset === 'scarce' ? 0.65 : 1;
+    const plants = terrain === 'water' ? 0 : Math.round((PLANTS.initialMin + this.rand() * PLANTS.initialRandom) * fertility * resourceMultiplier);
+    return { x, y, elevation, slope: 0, terrain, naturalTerrain: terrain, landPreparation: 0, development: 0, activityIntensity: 0, security: 0, landValue: 0, landUse: 'wild', ownerSettlementId: null, claimStrength: 0, contestation: 0, claimMonths: 0, lastUsedTime: null, protectedAreaId: null, waterKind, fertility, plants, berries: terrain === 'water' ? 0 : Math.round(plants * (terrain === 'forest' ? 0.12 : 0.07)), thatch: terrain === 'water' ? 0 : Math.round(plants * (terrain === 'grass' || terrain === 'valley' ? 0.45 : 0.12)), stoneDeposit: terrain === 'hill' || terrain === 'mountain' ? (12 + Math.floor(this.rand() * 20)) * resourceMultiplier : 0, moisture: terrain === 'water' ? 100 : clamp(CLIMATE.initialMoistureMin + moistureNoise * CLIMATE.initialMoistureRandom + (this.preset === 'dry' ? -24 : this.preset === 'forest' ? 10 : 0), 0, 100), tree: hasTree ? this.createTree(TREE.initialAgeMin + Math.floor(this.rand() * TREE.initialAgeRandom)) : null, barrier: null, hazard: null, hazardMonths: 0, fireIntensity: 0, smoke: 0, settlement: 0 };
+  },
+
+  generateDrainage() {
+    const makeWater = (cell, kind) => {
+      cell.terrain = 'water'; cell.naturalTerrain = 'water'; cell.waterKind = kind;
+      cell.plants = 0; cell.berries = 0; cell.thatch = 0; cell.tree = null; cell.moisture = 100;
+    };
+    const neighbors = (cell) => {
+      const found = [];
+      for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1], [-1, -1], [-1, 1], [1, -1], [1, 1]]) {
+        const next = this.getCell(cell.x + dx, cell.y + dy);
+        if (next) found.push(next);
+      }
+      return found;
+    };
+    if (!this.cells.some(row => row.some(cell => cell.waterKind === 'lake'))) {
+      const interior = this.cells.flat().filter(cell => cell.terrain !== 'water' && cell.x > 3 && cell.y > 3 && cell.x < this.width - 4 && cell.y < this.height - 4);
+      interior.sort((a, b) => a.elevation - b.elevation);
+      const basin = interior[0];
+      if (basin) {
+        makeWater(basin, 'lake');
+        for (const near of neighbors(basin)) if (near.terrain !== 'water' && near.elevation < basin.elevation + 0.035) makeWater(near, 'lake');
+      }
+    }
+    const candidates = [];
+    for (const row of this.cells) for (const cell of row) {
+      if (cell.terrain === 'water') continue;
+      const around = neighbors(cell);
+      cell.slope = Math.max(0, ...around.map(next => Math.abs(cell.elevation - next.elevation)));
+      if (cell.elevation < 0.38 || cell.terrain === 'mountain' || cell.x < 4 || cell.y < 4 || cell.x > this.width - 5 || cell.y > this.height - 5) continue;
+      const path = [cell], visited = new Set([`${cell.x},${cell.y}`]);
+      let current = cell;
+      for (let step = 0; step < this.width + this.height; step++) {
+        const next = neighbors(current).filter(item => !visited.has(`${item.x},${item.y}`)).sort((a, b) => a.elevation - b.elevation)[0];
+        if (!next || next.elevation >= current.elevation && next.terrain !== 'water') break;
+        if (next.terrain === 'water') break;
+        path.push(next); visited.add(`${next.x},${next.y}`); current = next;
+      }
+      if (path.length >= 4) candidates.push(path);
+    }
+    candidates.sort((a, b) => b.length - a.length);
+    const sources = [];
+    for (const path of candidates) {
+      if (sources.some(source => distance(source, path[0]) < Math.max(8, Math.min(this.width, this.height) / 6))) continue;
+      sources.push(path[0]);
+      for (const cell of path.slice(1)) {
+        if (cell.terrain === 'water') break;
+        makeWater(cell, 'river');
+        for (const bank of neighbors(cell)) if (bank.terrain === 'grass' && bank.elevation < 0.6) { bank.terrain = 'valley'; bank.naturalTerrain = 'valley'; }
+      }
+      if (sources.length >= 3) break;
+    }
+    // A downhill channel that terminates in a closed basin becomes a lake.
+    for (const row of this.cells) for (const cell of row) if (cell.waterKind === 'river') {
+      const outlet = neighbors(cell).some(next => next.elevation < cell.elevation || next.waterKind === 'sea');
+      if (!outlet) makeWater(cell, 'lake');
+    }
   },
 
   createTree(age = 0) {

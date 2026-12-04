@@ -51,8 +51,12 @@ export const husbandrySystem = {
   captureTarget(pen, person) {
     const residents = this.animals.filter(animal => animal.enclosureId === pen.id && animal.health > 0);
     const viable = residents.filter(animal => animal.age < SPECIES[animal.species].maxAge - SPECIES[animal.species].gestation && animal.health > 45);
-    const candidates = this.animals.filter(animal => HUSBANDRY.captureChance[animal.species] && animal.health > 45 && animal.enclosureId == null && animal.ledById == null && animal.age >= SPECIES[animal.species].maturity && animal.age < SPECIES[animal.species].maxAge - SPECIES[animal.species].gestation && distance(animal, pen) <= HUSBANDRY.nearbyPreyRadius && distance(animal, person) <= HUSBANDRY.nearbyPreyRadius + 2 && !(person.husbandryFailures || []).some(event => event.animalId === animal.id && this.month - event.month < 12));
-    if (!residents.length) return candidates.sort((a, b) => a.age - b.age || b.docility - a.docility || distance(a, person) - distance(b, person))[0] || null;
+    const searchRadius = residents.length ? HUSBANDRY.nearbyPreyRadius * 2 : HUSBANDRY.nearbyPreyRadius;
+    const candidates = this.animals.filter(animal => HUSBANDRY.captureChance[animal.species] && animal.health > 45 && animal.enclosureId == null && animal.ledById == null && animal.age >= SPECIES[animal.species].maturity && animal.age < SPECIES[animal.species].maxAge - SPECIES[animal.species].gestation && distance(animal, pen) <= searchRadius && distance(animal, person) <= searchRadius + 2 && !(person.husbandryFailures || []).some(event => event.animalId === animal.id && this.month - event.month < 12));
+    if (!residents.length) {
+      const pairable = candidates.filter(animal => candidates.some(other => other.species === animal.species && other.sex !== animal.sex));
+      return (pairable.length ? pairable : candidates).sort((a, b) => (a.sex === 'f' ? -1 : 1) - (b.sex === 'f' ? -1 : 1) || a.age - b.age || b.docility - a.docility || distance(a, person) - distance(b, person))[0] || null;
+    }
     const species = viable[0]?.species;
     if (!species || viable.some(animal => animal.species === species && animal.sex === 'f') && viable.some(animal => animal.species === species && animal.sex === 'm')) return null;
     const missingSex = viable.some(animal => animal.species === species && animal.sex === 'f') ? 'm' : 'f';
@@ -65,12 +69,21 @@ export const husbandrySystem = {
   },
 
   findPenSite(person = null, requirePrey = false) {
-    const candidates = this.nearbyCells(this.village, Math.min(HUSBANDRY.siteRadius, 5), cell => cell.terrain === 'grass' && !cell.hazard && !cell.tree && !cell.settlement && distance(cell, this.village) > 2 && (!person || distance(person, cell) <= 5) && this.penFootprint(cell).every(tile => tile && tile.terrain !== 'water' && !tile.hazard && !tile.settlement && !this.village.enclosures.some(pen => this.penCells(pen).some(existing => existing.x === tile.x && existing.y === tile.y)) && !this.village.penConstruction.some(site => distance(site, tile) <= 2) && !this.village.houses.some(house => house.x === tile.x && house.y === tile.y) && !this.village.construction.some(site => site.x === tile.x && site.y === tile.y) && !this.village.fields.some(field => field.x === tile.x && field.y === tile.y)));
+    const searchRadius = person ? Math.min(HUSBANDRY.siteRadius, 5) : HUSBANDRY.siteRadius;
+    const candidates = this.nearbyCells(this.village, searchRadius, cell => ['grass', 'valley'].includes(cell.terrain) && !cell.hazard && !cell.tree && !cell.settlement && distance(cell, this.village) > 2 && (!person || distance(person, cell) <= 5) && this.penFootprint(cell).every(tile => tile && tile.terrain !== 'water' && !tile.hazard && !tile.settlement && !this.village.enclosures.some(pen => this.penCells(pen).some(existing => existing.x === tile.x && existing.y === tile.y)) && !this.village.penConstruction.some(site => distance(site, tile) <= 2) && !this.village.houses.some(house => house.x === tile.x && house.y === tile.y) && !this.village.construction.some(site => site.x === tile.x && site.y === tile.y) && !this.village.fields.some(field => field.x === tile.x && field.y === tile.y)));
     const nearbyPrey = cell => this.animals.filter(animal => HUSBANDRY.captureChance[animal.species] && animal.health > 45 && animal.age < SPECIES[animal.species].maxAge - SPECIES[animal.species].gestation && distance(animal, cell) <= HUSBANDRY.nearbyPreyRadius).length;
     const local = candidates.filter(cell => this.penFootprint(cell).every(tile => !tile.ownerSettlementId || tile.ownerSettlementId === this.village.id));
     const viable = requirePrey ? local.filter(cell => nearbyPrey(cell) >= HUSBANDRY.minimumLocalPrey && this.penFootprint(cell).reduce((sum, tile) => sum + tile.plants, 0) >= HUSBANDRY.minimumForage) : local;
-    viable.sort((a, b) => nearbyPrey(b) - nearbyPrey(a) || distance(a, this.village) - distance(b, this.village));
-    return viable.find(cell => this.pathStep(this.village, cell)) || null;
+    const grass = viable.filter(cell => cell.terrain === 'grass');
+    const preferred = grass.length ? grass : viable;
+    const hasPair = cell => Object.keys(HUSBANDRY.captureChance).some(species => {
+      const nearby = this.animals.filter(animal => animal.species === species && animal.health > 45 && animal.age < SPECIES[species].maxAge - SPECIES[species].gestation && distance(animal, cell) <= HUSBANDRY.nearbyPreyRadius);
+      return nearby.some(animal => animal.sex === 'f') && nearby.some(animal => animal.sex === 'm');
+    });
+    const pairAt = new Map(preferred.map(cell => [cell, hasPair(cell)]));
+    const preyAt = new Map(preferred.map(cell => [cell, nearbyPrey(cell)]));
+    preferred.sort((a, b) => Number(pairAt.get(b)) - Number(pairAt.get(a)) || preyAt.get(b) - preyAt.get(a) || distance(a, this.village) - distance(b, this.village));
+    return preferred.find(cell => this.pathStep(this.village, cell)) || null;
   },
 
   startPenConstruction(person) {
@@ -275,7 +288,8 @@ export const husbandrySystem = {
       if (this.slaughterAnimal(person, spare)) return true;
     }
     const pen = pens.find(item => this.penHasRoom(item) && this.herdSummary(item).forage >= HUSBANDRY.minimumForage && this.captureTarget(item, person));
-    if (!pen || this.herdSummary(pen).forage < HUSBANDRY.minimumForage || this.foodByType().grain < HUSBANDRY.feedGrain || this.storedNutrition() < this.residents(this.village).length * HUSBANDRY.feedReservePerPerson || this.rand() >= HUSBANDRY.captureChancePerMonth) return false;
+    const needsMate = pen && this.penOccupancy(pen) === 1;
+    if (!pen || this.herdSummary(pen).forage < HUSBANDRY.minimumForage || this.foodByType().grain < HUSBANDRY.feedGrain || this.storedNutrition() < this.residents(this.village).length * HUSBANDRY.feedReservePerPerson || !needsMate && this.rand() >= HUSBANDRY.captureChancePerMonth) return false;
     const target = this.captureTarget(pen, person);
     if (!target) return false;
     if (distance(person, target) > HUSBANDRY.captureRadius) {

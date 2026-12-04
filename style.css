@@ -43,3 +43,5 @@ canvas#worldCanvas{image-rendering:pixelated}
 .settlement-chooser button{background:#29444a;border:1px solid;color:#f2e7ce;padding:5px 7px;border-radius:5px}
 @media(max-width:1000px){.layout.has-snapshot{grid-template-columns:minmax(0,1fr)}.settlement-snapshot{position:static;max-height:none}.debug-body .left-sidebar{grid-column:1/-1}.debug-body .details-panel{grid-column:1/-1}}
 @media(max-width:650px){.global-strip{white-space:normal;width:100%;order:3}.layer-controls{margin-left:0}.stage-toolbar{justify-content:space-between}.observer-drawer.debug-drawer>.debug-body{grid-template-columns:1fr}.stage-footer{align-items:flex-start}.time-controls{flex-wrap:wrap}}
+
+.map-wrap{overflow:hidden}.map-wrap canvas{transform-origin:center center;touch-action:none}

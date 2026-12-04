@@ -23,10 +23,8 @@ export const environmentSystem = {
   updateLand() {
     const weather = WEATHER[this.weather];
     for (const cell of this.landCells()) {
-      cell.moisture = clamp(cell.moisture + weather.water + (this.rand() - 0.5) * CLIMATE.moistureVariation - CLIMATE.moistureEvaporation, 0, 100);
       cell.fertility = clamp(cell.fertility + PLANTS.fertilityRecovery * (cell.moisture / 100) - (cell.hazard === 'fire' ? 0.015 : 0) - (cell.hazard === 'flood' ? 0.005 : 0), 0.05, 1);
-      const growth = cell.fertility * weather.plant * (CLIMATE.plantMoistureBase + cell.moisture / 100) * TERRAIN[cell.terrain].plantGrowth;
-      cell.plants = clamp(cell.plants + growth - (cell.hazard === 'fire' ? EVENTS.fire.plantLossPerMonth : 0), 0, PLANTS.maximumBiomass * cell.fertility);
+      if (cell.hazard === 'fire') cell.plants = clamp(cell.plants - EVENTS.fire.plantLossPerMonth, 0, PLANTS.maximumBiomass * cell.fertility);
       const plantShare = cell.plants / Math.max(1, PLANTS.maximumBiomass * cell.fertility);
       const oldBerries = cell.berries;
       cell.berries = clamp(cell.berries + PLANTS.berryGrowth * cell.fertility * weather.plant * plantShare - (cell.hazard === 'fire' ? 3 : 0), 0, PLANTS.berryCapacity * cell.fertility * plantShare);
@@ -75,7 +73,17 @@ export const environmentSystem = {
       const strength = 1 - distance(cell, spot) / (radius + 1);
       if (type === 'meteor') { cell.plants *= 1 - strength; cell.berries *= 1 - strength; cell.thatch *= 1 - strength; cell.fertility = Math.max(0.05, cell.fertility - 0.35 * strength); if (distance(cell, spot) <= 1) { cell.terrain = 'hill'; cell.stoneDeposit += Math.round(12 * strength); } if (cell.tree) cell.tree.health -= EVENTS.meteor.animalDamage * strength; cell.hazard = 'crater'; cell.hazardMonths = EVENTS.meteor.hazardMonths; }
       if (type === 'fire') { cell.plants *= EVENTS.fire.plantsMultiplier; cell.berries *= EVENTS.fire.plantsMultiplier; cell.thatch *= EVENTS.fire.plantsMultiplier; cell.fertility = Math.max(0.05, cell.fertility - 0.08 * strength); if (cell.tree) cell.tree.health -= TREE.fireHealthDamage; cell.hazard = 'fire'; cell.hazardMonths = EVENTS.fire.hazardMonths; }
-      if (type === 'flood') { cell.moisture = 100; cell.plants *= EVENTS.flood.plantsMultiplier; cell.berries *= EVENTS.flood.plantsMultiplier; cell.thatch *= EVENTS.flood.plantsMultiplier; cell.fertility = Math.max(0.05, cell.fertility - 0.025 * strength); cell.hazard = 'flood'; cell.hazardMonths = EVENTS.flood.hazardMonths; }
+      if (type === 'flood') {
+        const added = 45 * strength;
+        cell.surfaceWater += added;
+        this.waterLedger.input += added;
+        this.waterLedger.current += added;
+        cell.plants *= EVENTS.flood.plantsMultiplier;
+        cell.berries *= EVENTS.flood.plantsMultiplier;
+        cell.thatch *= EVENTS.flood.plantsMultiplier;
+        cell.fertility = Math.max(0.05, cell.fertility - 0.025 * strength);
+        cell.hazard = 'flood'; cell.hazardMonths = EVENTS.flood.hazardMonths;
+      }
     }
     if (type === 'meteor') {
       this.markTopologyChanged();

@@ -58,3 +58,16 @@ export const EVENTS = {
   drought: { name: '乾旱', durationMonths: 10 },
   storm: { name: '暴風雨', durationMonths: 4 }
 };
+
+export const FIRE = {
+  initialIntensity: 1.4,
+  maximumIntensity: 5,
+  plantBurnPerIntensity: 0.7,
+  treeDamagePerIntensity: 0.8,
+  smokePerIntensity: 1.5,
+  ashNutrientsPerBiomass: 0.18,
+  rainSuppression: 0.13,
+  wetSuppression: 0.012,
+  spreadBaseChance: 0.03,
+  spreadFuelMinimum: 8
+};

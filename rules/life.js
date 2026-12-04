@@ -60,6 +60,8 @@ export const ANIMAL = {
   plantFoodForReproduction: 10,
   predatorPreyRadius: 6,
   predatorHuntAbove: 45,
+  predatorDailyAttackIntervalDays: 60,
+  predatorAvoidSettlementRadius: 8,
   mealHungerReduction: 2.1,
   huntingHungerReduction: 34,
   monthlyHealing: 2,

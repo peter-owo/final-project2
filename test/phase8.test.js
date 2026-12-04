@@ -1,4 +1,4 @@
-import test from 'node:test';
+﻿import test from 'node:test';
 import assert from 'node:assert/strict';
 import { World } from '../sim.js';
 import { saveWorld, loadWorld } from '../src/simulation/persistence.js';
@@ -34,7 +34,7 @@ test('version 8 save migrates into one polity without adding people or assets', 
   assert.equal(loaded.people.length, world.people.length);
   assert.equal(loaded.village.houses.length, world.village.houses.length);
   assert.equal(loaded.polities.length, 1);
-  assert.equal(saveWorld(loaded).version, 9);
+  assert.equal(saveWorld(loaded).version, 10);
 });
 
 test('small and unstable settlements cannot launch a normal colony', () => {

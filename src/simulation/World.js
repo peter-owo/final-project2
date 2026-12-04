@@ -1,6 +1,10 @@
 import { WORLD, VILLAGE, SPECIES, WEATHER, CLIMATE, STORAGE, DAY } from '../../rules/index.js';
 import { distance } from './math.js';
 import { geographySystem } from './systems/geography.js';
+import { hydrologySystem } from './systems/hydrology.js';
+import { vegetationSystem } from './systems/vegetation.js';
+import { biologySystem } from './systems/biology.js';
+import { fireSystem } from './systems/fire.js';
 import { storageSystem } from './systems/storage.js';
 import { settlementSystem } from './systems/settlement.js';
 import { environmentSystem } from './systems/environment.js';
@@ -29,6 +33,8 @@ export class World {
   constructor(seed = Date.now(), size = {}) {
     this.width = size.width ?? WORLD.width;
     this.height = size.height ?? WORLD.height;
+    this.preset = size.preset ?? 'island';
+    if (!['island', 'archipelago', 'continent', 'forest', 'grassland', 'dry', 'cold', 'rich', 'scarce', 'random'].includes(this.preset)) throw new Error('Unknown world preset');
     this.seed = seed >>> 0;
     this.randomState = this.seed || 1;
     this.month = 0;
@@ -65,6 +71,7 @@ export class World {
     this.peopleDiedThisMonth = 0;
     this.animalBirthsThisMonth = Object.fromEntries(Object.keys(SPECIES).map(species => [species, 0]));
     this.animalDeathsThisMonth = Object.fromEntries(Object.keys(SPECIES).map(species => [species, 0]));
+    this.animalDeathCauses = {};
     this.lastShortageLog = -100;
     this.births = 0;
     this.deaths = 0;
@@ -75,6 +82,9 @@ export class World {
     this.technology = { fire: false, tools: false, farming: false, husbandry: false, defense: false };
     if (!Number.isInteger(this.width) || !Number.isInteger(this.height) || this.width < 32 || this.height < 24 || this.width > 384 || this.height > 288) throw new Error('World size must be within 32×24 and 384×288');
     this.cells = Array.from({ length: this.height }, (_, y) => Array.from({ length: this.width }, (_, x) => this.makeCell(x, y)));
+    this.generateDrainage();
+    this.initializeHydrology();
+    this.initializeVegetation();
     this.seedLife();
     this.village.id = ++this.id;
     this.village.name = '初始聚落';
@@ -148,6 +158,10 @@ export class World {
     if (this.phase === 'day') { this.advanceDay(); this.advanceSocialDay(); this.advanceExpeditionsDay(); this.advanceSupportDay(); this.advanceConflictDay(); this.phase = 'night'; }
     else {
       this.advanceNight(); this.day++;
+      this.updateHydrologyDay();
+      this.updateFireDay();
+      this.updateVegetationDay();
+      this.updateBiologyDay();
       this.phase = 'day';
       for (const place of this.settlements) this.withSettlement(place, () => { this.finishConstruction(); this.finishPenConstruction(); this.finishDefenseProjects(); this.finishDevelopmentProjects(); });
       if (this.day >= DAY.daysPerMonth) { this.day = 0; this.advanceMonth(); }
@@ -210,7 +224,7 @@ export class World {
 }
 
 // The current model shares one state object; each system owns its methods and update phase.
-for (const system of [geographySystem, spatialSystem, performanceSystem, storageSystem, settlementSystem, environmentSystem, peopleSystem, ecologySystem, workSystem, knowledgeSystem, agricultureSystem, socialSystem, husbandrySystem, defenseSystem, frontierSystem, developmentSystem, productionSystem, landSystem, civilizationSystem, chronicleSystem]) {
+for (const system of [geographySystem, hydrologySystem, vegetationSystem, biologySystem, fireSystem, spatialSystem, performanceSystem, storageSystem, settlementSystem, environmentSystem, peopleSystem, ecologySystem, workSystem, knowledgeSystem, agricultureSystem, socialSystem, husbandrySystem, defenseSystem, frontierSystem, developmentSystem, productionSystem, landSystem, civilizationSystem, chronicleSystem]) {
   for (const [name, descriptor] of Object.entries(Object.getOwnPropertyDescriptors(system))) {
     if (Object.hasOwn(World.prototype, name)) throw new Error(`Duplicate world method: ${name}`);
     Object.defineProperty(World.prototype, name, descriptor);

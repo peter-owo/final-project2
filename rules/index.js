@@ -1,6 +1,9 @@
 export { WORLD, TERRAIN, VILLAGE } from './world.js';
+export { HYDROLOGY } from './hydrology.js';
+export { BIOLOGY } from './biology.js';
+export { VEGETATION, SOIL } from './vegetation.js';
 export { LIFE, HUMAN, ANIMAL, SPECIES } from './life.js';
-export { WEATHER, CLIMATE, PLANTS, TREE, EVENTS } from './environment.js';
+export { WEATHER, CLIMATE, PLANTS, TREE, EVENTS, FIRE } from './environment.js';
 export { ACTIONS } from './actions.js';
 export { FOOD, STORAGE, HOUSE } from './food.js';
 export { BUILDINGS, DAY } from './buildings.js';

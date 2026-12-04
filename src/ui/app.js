@@ -1,5 +1,6 @@
 import { World, SPECIES } from '../simulation/World.js';
 import { renderWorld, renderChart, tileFromPointer, invalidateTerrainCache } from './render.js';
+import { renderWorldIsometric, isoTileFromPointer, invalidateIsometricCache } from './isometric.js';
 import { settlementsAt, createSettlementSnapshot } from './settlement-snapshot.js';
 import { createObserverUI, renderSnapshot } from './observer-ui.js';
 import { WORLD, TERRAIN, EVENTS, BUILDINGS, KNOWLEDGE, PERFORMANCE } from '../../rules/index.js';
@@ -13,6 +14,9 @@ let selected = null;
 let selectedSettlementId = null;
 let settlementSnapshot = null;
 let mapLayer = 'terrain';
+const isometricLayers = new Set(['terrain', 'height', 'water', 'soil', 'vegetation', 'temperature', 'hazards', 'resources']);
+let projection = 'iso';
+let mapZoom = 1, mapPanX = 0, mapPanY = 0, drag = null, wasDragged = false;
 let pendingEvent = null;
 let lastFrame = performance.now();
 let accumulator = 0;
@@ -25,10 +29,27 @@ const layerPicker = document.createElement('select');
 layerPicker.setAttribute('aria-label', '地圖圖層');
 layerPicker.className = 'map-layer-select';
 layerPicker.style.cssText = 'background:#17343d;color:#f0d49f;border:1px solid #45616a;border-radius:6px;padding:7px 9px;';
-for (const [value, label] of [['terrain', '地形'], ['resources', '\u8cc7\u6e90'], ['landUse', '\u571f\u5730\u4f7f\u7528'], ['control', '\u5730\u57df\u63a7\u5236'], ['owner', '土地所有權'], ['polity', '政體'], ['conflict', '衝突'], ['activity', '活動強度'], ['development', '開發程度'], ['security', '安全程度'], ['value', '土地價值'], ['contest', '地域爭議']]) {
+for (const [value, label] of [['terrain', '地形'], ['height', '高度'], ['water', '水文'], ['soil', '土壤'], ['vegetation', '植被'], ['temperature', '溫度'], ['hazards', '災害'], ['resources', '\u8cc7\u6e90'], ['landUse', '\u571f\u5730\u4f7f\u7528'], ['control', '\u5730\u57df\u63a7\u5236'], ['owner', '土地所有權'], ['polity', '政體'], ['conflict', '衝突'], ['activity', '活動強度'], ['development', '開發程度'], ['security', '安全程度'], ['value', '土地價值'], ['contest', '地域爭議']]) {
   const option = document.createElement('option'); option.value = value; option.textContent = label; layerPicker.append(option);
 }
-layerPicker.addEventListener('change', () => { mapLayer = layerPicker.value; refresh(); });
+layerPicker.addEventListener('change', () => {
+  mapLayer = layerPicker.value;
+  if (!isometricLayers.has(mapLayer)) { projection = 'top'; viewButton.textContent = '2.5D'; }
+  refresh();
+});
+const viewButton = document.createElement('button');
+viewButton.type = 'button'; viewButton.className = 'text-button'; viewButton.textContent = '俯視圖';
+viewButton.addEventListener('click', () => {
+  projection = projection === 'iso' ? 'top' : 'iso';
+  if (projection === 'iso' && !isometricLayers.has(mapLayer)) { mapLayer = 'terrain'; layerPicker.value = 'terrain'; }
+  viewButton.textContent = projection === 'iso' ? '俯視圖' : '2.5D'; refresh();
+});
+document.querySelector('.stage-toolbar').append(viewButton);
+const resetView = document.createElement('button');
+resetView.type = 'button'; resetView.className = 'text-button'; resetView.textContent = '重設視角';
+resetView.addEventListener('click', () => { mapZoom = 1; mapPanX = 0; mapPanY = 0; applyMapTransform(); });
+document.querySelector('.stage-toolbar').append(resetView);
+function applyMapTransform() { $('worldCanvas').style.transform = `translate(${mapPanX}px, ${mapPanY}px) scale(${mapZoom})`; }
 
 const settlementPanel = document.createElement('section');
 settlementPanel.className = 'panel';
@@ -227,7 +248,8 @@ function updateDetails() {
   if (territory.length) add('地域影響', territory.slice(0, 2).map(entry => `${world.settlements.find(place => place.id === entry.settlementId)?.name || entry.settlementId} ${entry.strength.toFixed(1)}`).join(' / '));
 }
 
-function drawMap() { world.profile('Canvas Render', () => renderWorld($('worldCanvas'), world, selected, !!pendingEvent, mapLayer, speed, settlementSnapshot)); }
+function drawMap() { world.profile('Canvas Render', () => projection === 'iso' ? renderWorldIsometric($('worldCanvas'), world, selected, !!pendingEvent, mapLayer, settlementSnapshot) : renderWorld($('worldCanvas'), world, selected, !!pendingEvent, mapLayer, speed, settlementSnapshot)); }
+function pointerTile(event) { return projection === 'iso' ? isoTileFromPointer($('worldCanvas'), event, world) : tileFromPointer($('worldCanvas'), event); }
 function refresh() { $('coordinate').textContent = `${world.width} \u00d7 ${world.height} \u683c`; updateGlobal(); drawMap(); }
 
 const speedControls = document.querySelector('.time-controls');
@@ -252,13 +274,16 @@ document.querySelectorAll('.event-button').forEach(button => button.addEventList
 }));
 
 $('worldCanvas').addEventListener('click', event => {
-  const tile = tileFromPointer($('worldCanvas'), event);
+  if (wasDragged) { wasDragged = false; return; }
+  const tile = pointerTile(event);
+  if (!tile) return;
   if (!world.getCell(tile.x, tile.y)) return;
   selected = tile;
   const placingEvent = !!pendingEvent;
   if (pendingEvent && world.isLand(tile.x, tile.y)) {
     world.trigger(pendingEvent, tile);
     invalidateTerrainCache(world);
+    invalidateIsometricCache(world);
     pendingEvent = null;
     document.querySelectorAll('.event-button').forEach(button => button.classList.remove('active'));
     $('eventHint').textContent = '事件會影響食物、健康與繁衍。';
@@ -282,8 +307,16 @@ $('worldCanvas').addEventListener('click', event => {
   refresh();
 });
 
+$('worldCanvas').addEventListener('wheel', event => { event.preventDefault(); mapZoom = Math.max(0.65, Math.min(3.5, mapZoom * (event.deltaY < 0 ? 1.12 : 0.89))); applyMapTransform(); }, { passive: false });
+$('worldCanvas').addEventListener('pointerdown', event => { drag = { x: event.clientX, y: event.clientY, panX: mapPanX, panY: mapPanY }; $('worldCanvas').setPointerCapture(event.pointerId); });
+$('worldCanvas').addEventListener('pointerup', () => { drag = null; });
+$('worldCanvas').addEventListener('pointercancel', () => { drag = null; });
 $('worldCanvas').addEventListener('pointermove', event => {
-  const tile = tileFromPointer($('worldCanvas'), event);
+  if (drag && event.buttons) {
+    const dx = event.clientX - drag.x, dy = event.clientY - drag.y;
+    if (Math.abs(dx) + Math.abs(dy) > 4) { mapPanX = drag.panX + dx; mapPanY = drag.panY + dy; wasDragged = true; applyMapTransform(); return; }
+  }
+  const tile = pointerTile(event);
   $('coordinate').textContent = world.getCell(tile.x, tile.y) ? `${tile.x}, ${tile.y} · ${world.isLand(tile.x, tile.y) ? '陸地' : '海洋'}` : `${world.width} × ${world.height} 格`;
 });
 $('worldCanvas').addEventListener('pointerleave', () => { $('coordinate').textContent = `${world.width} × ${world.height} 格`; });

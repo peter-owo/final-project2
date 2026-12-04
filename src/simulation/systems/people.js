@@ -4,7 +4,7 @@ import { clamp, distance } from '../math.js';
 export const peopleSystem = {
   makePerson(x, y, age = 0, sex = this.rand() < 0.5 ? 'f' : 'm') {
     const id = ++this.id;
-    return { id, x, y, age, sex, hunger: HUMAN.initialHungerMin + this.rand() * HUMAN.initialHungerRandom, health: HUMAN.initialHealth, injury: 0, disease: 0, pregnant: 0, cooldown: 0, nutritionHistory: [], skills: {}, homeId: null, temporaryShelterId: null, householdId: null, motherId: null, fatherId: null, caregiverId: null, partnerId: null, pregnancyFatherId: null, lastConceptionContactDay: -1, socialNeed: 12, knownPeople: [], animalObservations: 0, threatMemory: [], husbandryFailures: [], settlementId: this.village?.id ?? null, expeditionId: null, conflictId: null, conflictRations: [], exploration: {}, cargo: [], riskTolerance: ((id * 37 + this.seed * 11) % 100) / 100, longTask: null, relocationCooldownUntil: 0, lastSocialContactDay: -1, sheltered: false, outsideNights: 0, onExpedition: false, lastHuntMonth: -1, task: '探索', traits: { curiosity: this.rand(), patience: this.rand() }, knowledge: {}, plan: null, decision: null };
+    return { id, x, y, age, sex, hunger: HUMAN.initialHungerMin + this.rand() * HUMAN.initialHungerRandom, health: HUMAN.initialHealth, injury: 0, disease: 0, pregnant: 0, cooldown: 0, nutritionHistory: [], skills: {}, homeId: null, temporaryShelterId: null, householdId: null, motherId: null, fatherId: null, caregiverId: null, partnerId: null, pregnancyFatherId: null, lastConceptionContactDay: -1, socialNeed: 12, knownPeople: [], animalObservations: 0, threatMemory: [], husbandryFailures: [], settlementId: this.village?.id ?? null, expeditionId: null, conflictId: null, conflictRations: [], exploration: {}, cargo: [], riskTolerance: ((id * 37 + this.seed * 11) % 100) / 100, longTask: null, relocationCooldownUntil: 0, lastSocialContactDay: -1, sheltered: false, outsideNights: 0, onExpedition: false, lastHuntMonth: -1, task: '探索', traits: { curiosity: this.rand(), patience: this.rand() }, knowledge: {}, plan: null, decision: null, ...this.biologyState() };
   },
 
   updatePeople() {
@@ -132,7 +132,7 @@ export const peopleSystem = {
       person.hunger = clamp(person.hunger, 0, LIFE.maximumHunger);
       if (!person.decision.chosen) person.decision = { ...person.decision, chosen: person.task, reason: `生命 ${Math.round(person.health)}、飢餓 ${Math.round(person.hunger)}、儲糧 ${Math.round(this.storedNutrition())} 營養` };
       person.workX = person.x; person.workY = person.y;
-      if (person.hunger >= LIFE.starvationAt) person.health -= LIFE.starvationDamage;
+      if (person.hunger >= LIFE.starvationAt) person.health -= LIFE.starvationDamage * (1 + (person.hunger - LIFE.starvationAt) / 50);
       else if (person.hunger < LIFE.healthyHungerBelow && person.disease === 0) person.health = clamp(person.health + LIFE.monthlyHealing, 0, LIFE.maximumHealth);
       if (person.age > HUMAN.oldAgeStarts) person.health -= LIFE.oldAgeDamage + (person.age - HUMAN.oldAgeStarts) * HUMAN.oldAgeDamageGrowth;
       if (person.health <= 0) continue;
@@ -179,7 +179,7 @@ export const peopleSystem = {
     this.people = people.filter(p => p.health > 0);
     const deceased = people.filter(person => person.health <= 0);
     for (const person of deceased) {
-      const cause = person.hunger >= LIFE.starvationAt ? 'starvation' : person.disease > 0 ? 'disease' : person.age > HUMAN.oldAgeStarts ? 'old-age' : person.injury > 0 ? 'injury' : 'other';
+      const cause = person.deathCause || (person.hunger >= LIFE.starvationAt ? 'starvation' : person.disease > 0 ? 'disease' : person.age > HUMAN.oldAgeStarts ? 'old-age' : person.injury > 0 ? 'injury' : 'other');
       this.populationEvents.push({ kind: 'death', settlementId: person.settlementId, cause, personId: person.id });
       this.onPersonDeath(person);
     }
@@ -206,10 +206,28 @@ export const peopleSystem = {
     this.assignHomes();
     if (this.day % 5 === 0) for (const animal of this.animals) {
       if (animal.health <= 0 || animal.enclosureId != null || animal.ledById != null) continue;
+      if (animal.thirst >= 65) {
+        const water = this.nearestDrinkSite(animal, 12);
+        if (water) {
+          if (distance(animal, water) > 0) this.moveToward(animal, water, 2);
+          animal.task = '尋找水源';
+          continue;
+        }
+      }
+      if (animal.species === 'wolf') {
+        const inhabited = this.settlements.find(place => distance(animal, place) <= ANIMAL.predatorAvoidSettlementRadius && this.residents(place).length > 0);
+        if (inhabited) { this.flee(animal, inhabited); animal.task = '避開人煙'; continue; }
+      }
       if (SPECIES[animal.species].prey) {
-        const prey = this.animals.filter(other => (other.species === 'deer' || other.species === 'boar') && other.health > 0 && other.enclosureId == null && other.ledById == null).sort((a, b) => distance(a, animal) - distance(b, animal))[0];
-        if (prey && animal.hunger > ANIMAL.predatorHuntAbove && distance(animal, prey) > 1) { this.moveToward(animal, prey, 1); animal.task = '追蹤獵物'; }
-        else { this.wander(animal); animal.task = '尋找獵物'; }
+        const prey = this.nearby(this.animals, animal, SPECIES[animal.species].foodSearchRadius * 2, other => (other.species === 'deer' || other.species === 'boar') && other.health > 0 && other.enclosureId == null && other.ledById == null).sort((a, b) => distance(a, animal) - distance(b, animal))[0];
+        if (prey && animal.hunger > ANIMAL.predatorHuntAbove) {
+          if (distance(animal, prey) > 1) this.moveToward(animal, prey, 1);
+          animal.task = '追蹤獵物';
+          if (distance(animal, prey) <= 1 && this.absoluteDay() - (animal.lastHuntDay ?? -ANIMAL.predatorDailyAttackIntervalDays) >= ANIMAL.predatorDailyAttackIntervalDays) {
+            animal.lastHuntDay = this.absoluteDay();
+            this.attackPrey(animal, prey);
+          }
+        } else { this.wander(animal); animal.task = '尋找獵物'; }
       } else if (this.getCell(animal.x, animal.y).plants < ANIMAL.grassFoodMinimum) {
         const food = this.nearbyCells(animal, SPECIES[animal.species].foodSearchRadius, cell => cell.plants > ANIMAL.foodSearchMinimum).sort((a, b) => b.plants - a.plants)[0];
         if (food) this.moveToward(animal, food, 1); else this.wander(animal);
@@ -223,6 +241,16 @@ export const peopleSystem = {
       if (person.age < SOCIAL.childWorkAgeMonths) continue;
       if (person.conflictId != null && this.conflicts.some(conflict => conflict.id === person.conflictId && conflict.status === 'active')) { person.onExpedition = true; continue; }
       if (person.expeditionId != null || person.supportId != null) continue;
+      if (person.thirst >= 70 && !person.longTask) {
+        const water = this.nearestDrinkSite(person);
+        if (water && distance(person, water) > 0) {
+          for (let step = 0; step < DAY.dayTravel && distance(person, water) > 0; step++) this.moveToward(person, water, 1);
+          person.onExpedition = distance(person, this.village) > 2;
+          person.task = '尋找水源';
+          continue;
+        }
+      }
+      if (person.task === '尋找水源' && person.thirst < 30) person.onExpedition = false;
       if (this.cargoAmount(person) > 0) {
         for (let step = 0; step < DAY.dayTravel && distance(person, this.village) > 1; step++) this.moveToward(person, this.village, 1);
         this.deliverCargo(person);

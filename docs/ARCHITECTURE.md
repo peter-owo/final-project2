@@ -1,80 +1,45 @@
-# 專案架構
+﻿# 架構與資料流
 
-## 定位
+## 入口與分層
 
-本專案是可在瀏覽器玩的個體式島嶼模擬器。`add.txt` 描述的是從生態一路延伸到國家、經濟與文化的長期願景；目前可執行版本實作自然、生存、動態住宅、實際接觸、伴侶與親屬、簡化照護、圍欄和有限飼料、個人知識實驗、農田與神明事件。模型尚未科學校準。
+`index.html`、`style.css` 與 `src/ui/` 組成瀏覽器介面；`src/ui/app.js` 建立世界並處理動畫、點擊、速度、事件、存讀檔。`src/ui/isometric.js` 繪製預設等角 2.5D 地圖，`src/ui/render.js` 繪製俯視地圖及族群曲線；`observer-ui.js` 和 `settlement-snapshot.js` 產生聚落觀察面板。`sim.js` 僅轉出 `World` 等公開項目。`server.js` 是僅供本機使用的靜態伺服器，預設監聽 127.0.0.1:4173；網頁需透過 HTTP 載入 ES modules。
 
-## 目前資料夾
+`src/simulation/World.js` 建立並持有世界狀態、種子亂數及時間排程。`src/simulation/systems/` 各模組輸出方法集合，啟動時以描述子掛到 `World.prototype`，並檢查重複方法名稱。這是共享狀態的模組化物件設計；各系統會直接改動世界與實體，沒有獨立的 ECS 或交易佇列。`rules/` 提供常數、門檻與權重，由 `rules/index.js` 統一轉出。
 
-```text
-civilization-simulator/
-├── index.html, style.css       # 網頁入口與樣式
-├── sim.js                      # 舊匯入路徑的相容入口
-├── server.js                   # 本機靜態伺服器
-├── rules/                      # 可調數值與物種、行動、建築定義
-├── src/
-│   ├── simulation/
-│   │   ├── World.js            # 建立世界、固定排程、系統組裝
-│   │   ├── math.js             # 無狀態數學工具
-│   │   ├── persistence.js      # 版本化存檔與載入
-│   │   ├── validate.js         # 世界不變條件檢查
-│   │   └── systems/
-│   │       ├── geography.js    # 地塊、移動、空間查詢
-│   │       ├── environment.js  # 天氣、植物、樹與天災
-│   │       ├── ecology.js      # 動物覓食、掠食、繁殖
-│   │       ├── people.js       # 村民生理、決策、晝夜行動
-│   │       ├── work.js         # 具體採集、狩獵與建造行動
-│   │       ├── settlement.js   # 房屋、住戶與施工
-│   │       ├── social.js       # 實際接觸、家戶、搬遷與床位預約
-│   │       ├── husbandry.js    # 圍欄、族群、活捉、持續照護、屠宰與損毀
-│   │       ├── knowledge.js    # 局部觀察、實驗、教學、失傳
-│   │       ├── agriculture.js  # 農田、生長、播種與收割
-│   │       ├── storage.js      # 食物批次、進食、腐敗、容量
-│   │       └── chronicle.js    # 事件、摘要與逐月統計
-│   └── ui/
-│       ├── app.js              # 使用者輸入、速度、存讀檔
-│       └── render.js           # Canvas 繪圖
-├── scripts/                    # 無畫面模擬與多種子評估
-├── test/                       # 規則、整合、不變條件與存檔測試
-└── docs/                       # 設計、限制與開發順序
-```
-
-## 邊界與資料流
+`src/simulation/persistence.js` 將世界狀態序列化、遷移及載入；`validate.js` 檢查結構與關聯。`scripts/simulate.mjs` 與 `scripts/evaluate.mjs` 不依賴 DOM，和瀏覽器共用同一個 `World`。`test/` 以 Node 內建測試執行器檢查系統行為。
 
 ```mermaid
 flowchart LR
-    U[使用者操作] --> UI[src/ui]
-    UI -->|stepDay / trigger / save / load| W[World 排程]
-    R[rules 數值定義] --> W
-    W --> E[環境與地理]
-    W --> A[人與動物]
-    W --> S[生產、聚落與倉儲]
-    E --> H[事件與統計]
-    A --> H
-    S --> H
-    W -->|summary / entities| UI
-    W --> P[版本化存檔]
-    W --> CLI[無畫面模擬]
+  A["瀏覽器 app.js"] --> W["World：狀態與排程"]
+  B["CLI / 測試"] --> W
+  R["rules：數值與門檻"] --> W
+  W --> S["systems：直接更新世界"]
+  S --> W
+  W --> V["validate / persistence"]
+  W --> U["render / observer UI"]
 ```
 
-- **模擬不依賴 DOM 或 Canvas。** `npm run simulate` 在 Node 中使用同一個 `World`。
-- **規則與行為分離。** 數值在 `rules/`；系統在 `src/simulation/systems/`。新增規則需註明單位、作用時間與對應測試。
-- **一個世界只有一份權威狀態。** 畫面讀取摘要和實體資料，不直接改動食物或人口；玩家介入只呼叫 `trigger()`。世界的技術旗標只是存活持有者的摘要，能否耕作以個人知識判斷。圍欄族群摘要由活體、倉儲與事件即時計算，不另存一份族群人數。
-- **固定順序與可重現亂數。** `World` 排程所有系統；相同種子與操作序列應得到同一結果，存檔包含 RNG 狀態。
-- **目前是分模組的共享世界狀態，尚非 ECS。** 系統方法組裝到 `World.prototype`；未來在資料規模或所有權需求明確時，才改為實體／元件儲存與命令提交，避免先引入空泛的框架。
+## 系統責任
 
-## 後續擴充邊界
+| 系統 | 責任 |
+| --- | --- |
+| `geography`、`spatial`、`performance` | 種子地圖、局部流域、尋路和移動、附近實體索引、量測耗時 |
+| `hydrology`、`vegetation`、`biology`、`fire` | 每日水量、土壤養分與地塊植物、共通生理、野火 |
+| `environment`、`ecology` | 月度天氣、樹木、災害、動物代謝與繁殖 |
+| `people`、`social` | 人口生理、日夜活動、居住、接觸、伴侶、家戶、生育 |
+| `work`、`storage`、`settlement` | 採集與建造、批次食物和倉庫、住宅及聚落維護 |
+| `knowledge`、`agriculture`、`husbandry`、`defense` | 個人觀察與實驗、作物、圈養、威脅記憶及防禦 |
+| `production`、`development` | 生產方式評分、糧食缺口、投資項目與工作分配 |
+| `frontier`、`land` | 遠征、補給與殖居、領地影響、地塊使用及土地狀態 |
+| `civilization` | 技能、人口統計、共同體、邊境關係、衝突、資產及聚落合併 |
+| `chronicle` | 事件、快照、月／年／十年紀錄與摘要 |
 
-新增系統先定義輸入、輸出、資源來源和去向，再接入固定排程。例如：
+系統不是完全隔離的：例如生產規劃會呼叫知識、畜牧及地圖查詢；人口更新會動用工作、倉庫與社交方法。更改方法時需檢查 `World.advanceTick()`、`World.advanceMonth()` 的呼叫順序。
 
-| 領域 | 將來責任 | 必須先有的基礎 |
-| --- | --- | --- |
-| 水文與飲水 | 水流、水源、口渴、污染 | 水量單位、地塊流向、取水交易 |
-| 個人決策 | 感知、記憶、效用、目標 | 有限視野、行動成本、候選目標紀錄 |
-| 家庭與人口 | 擴充照護、繼承與財產 | 已有永久人物 ID、死亡檔案、床位預約與最低限度照護 |
-| 畜牧與馴化 | 圍欄擴建、飼料運輸、群體選育與跨代性狀 | 已有實地圍欄、配對、照護知識、有限遺傳及肉品產出 |
-| 物品與物流 | 庫存、運輸、所有權 | 批次 ID、位置、原子轉移、存放上限 |
-| 科技與文化 | 擴展觀察、技能、教學與失傳 | 目前有四項候選知識與簡化的面對面教學 |
-| 組織與政治 | 群體、制度、衝突 | 家庭／財產／資源爭議與事件歷史 |
+## 多聚落狀態
 
-這些是**介面邊界與依賴順序**，不是已上線功能。實作狀態與驗收條件見 [ROADMAP.md](ROADMAP.md)。
+`world.settlements` 是聚落清單；`world.village` 是指向初始聚落的別名，也作為舊方法的「當前聚落」參照。`withSettlement(place, fn)` 暫時切換此參照，完成後用 `finally` 恢復。個人以 `settlementId` 指向所屬聚落，資源、房屋、農田、圍欄和倉庫都存於各聚落。`world.polities` 記錄共同體及其聚落；`world.territory` 以座標記錄各聚落的影響值。UI 的全域摘要會合計聚落，特定聚落面板則呈現當地資料。
+
+## 效能與觀察資料
+
+地圖以 16 格區塊建立部分空間索引；尋路有每 tick 搜尋與展開預算、快取及不可達冷卻。Canvas 有地形與覆蓋層快取，模擬批次有時間及 tick 上限。完整事件只保留近期細節，重要事件另存，其他舊事件按年與類別彙總；月資料逐步降採樣到年、十年桶。這些機制限制記憶體增長，但大型世界、長期高人口與多聚落的效能仍須實測。

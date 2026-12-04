@@ -1,4 +1,4 @@
-import test from 'node:test';
+﻿import test from 'node:test';
 import assert from 'node:assert/strict';
 import { World } from '../sim.js';
 import { HUMAN, BUILDINGS } from '../rules/index.js';
@@ -84,7 +84,7 @@ test('version 2 save migrates without invented parents or relationships', () => 
   const restored = loadWorld(old);
   assert.equal(restored.relationships && Object.keys(restored.relationships).length, 0);
   assert.ok(restored.people.every(person => person.motherId == null && person.partnerId == null));
-  assert.equal(saveWorld(restored).version, 9);
+  assert.equal(saveWorld(restored).version, 10);
 });
 
 test('relocation plan and reservation survive a save and resume', () => {

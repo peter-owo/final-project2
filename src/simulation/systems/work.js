@@ -68,7 +68,7 @@ export const workSystem = {
     if (this.rand() < Math.min(0.95, (this.knows(person, 'tools') ? ACTIONS.hunt.chanceWithTools : ACTIONS.hunt.chanceWithoutTools) * this.workEfficiency(person, 'hunting'))) {
       prey.health -= ACTIONS.hunt.damage;
       prey.injury += ACTIONS.hunt.damage * ANIMAL.preyWoundFraction;
-      if (prey.health <= 0) this.village.huntNutritionThisMonth = (this.village.huntNutritionThisMonth || 0) + this.packCargo(person, 'meat', ACTIONS.hunt.meatOnKill) * FOOD.meat.nutrition;
+      if (prey.health <= 0) { prey.deathCause = 'hunting'; this.village.huntNutritionThisMonth = (this.village.huntNutritionThisMonth || 0) + this.packCargo(person, 'meat', ACTIONS.hunt.meatOnKill) * FOOD.meat.nutrition; }
     }
     if (this.rand() < ACTIONS.hunt.injuryChance) { person.health -= ACTIONS.hunt.injuryDamage; person.injury += ACTIONS.hunt.injuryDamage; }
     person.task = '狩獵';
